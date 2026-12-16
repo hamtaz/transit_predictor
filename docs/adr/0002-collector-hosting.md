@@ -31,4 +31,5 @@ Run the collector and the database on the developer's PC, with these mitigations
 
 - **Easier:** zero cost; fast iteration and debugging on a local machine.
 - **Harder:** any outage longer than ~10 minutes permanently loses trips that finish during it; availability depends on the PC being on.
+- **How it runs:** the Task Scheduler task "Transit Collector" runs as the developer's own account with S4U logon (Limited run level), not as SYSTEM. S4U stores no password, which a Windows Hello PIN-only account cannot supply anyway, and the account needs no more rights than reading the repo, `.env` and the uv-managed Python. The action is `cmd.exe /c ""<repo>\.venv\Scripts\python.exe" -m collector >> "<repo>\task.log" 2>&1"`, with both paths quoted because the repo path contains a space, and the whole command wrapped in an extra pair of quotes so `cmd /c` keeps the inner ones. The AtStartup trigger has a 1-minute delay so PostgreSQL and the network are up before the first poll; restart on failure covers later crashes.
 - **Revisit if:** measured completeness falls below 95% (QA1), or a free VM becomes available (Azure for Students renewal, UiA resources).

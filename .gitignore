@@ -17,3 +17,6 @@ mlruns/
 # Editors
 .idea/
 .vscode/
+
+# Collector output
+task.log
