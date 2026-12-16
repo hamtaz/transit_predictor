@@ -1,6 +1,7 @@
 # ADR-0002: Run the collector on the developer's own PC
 
 - **Status:** Accepted
+- **Note:** Superseded in part by [ADR-0006](0006-entur-daily-files.md): the 24/7 collector hosting. Hosting the database on the developer's PC still applies.
 - **Date:** 2026-12-13
 - **Related requirements:** FR1, QA1, QA5
 

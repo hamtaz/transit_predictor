@@ -10,5 +10,6 @@ CREATE TABLE IF NOT EXISTS stop_calls (
     actual_departure    timestamptz,
     cancelled           boolean,
     last_updated        timestamptz NOT NULL DEFAULT now(),
+    estimated           boolean,
     PRIMARY KEY (service_date, service_journey_id, stop_sequence)
 );

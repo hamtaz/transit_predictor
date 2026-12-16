@@ -22,7 +22,7 @@ Passengers who plan public transport trips in advance, such as students and comm
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR1 | The system shall continuously collect real-time call data for AKT trips from Entur and store it as delay history. | Must |
+| FR1 | The system shall import completed AKT call data (aimed and actual times) from Entur daily and store it as delay history. | Must |
 | FR2 | The system shall import the planned AKT timetable for at least the next 7 days. | Must |
 | FR3 | The system shall train a delay prediction model from the stored history. | Must |
 | FR4 | The system shall evaluate each trained model against baselines B0 and B1 and record the results. | Must |
@@ -36,18 +36,36 @@ Passengers who plan public transport trips in advance, such as students and comm
 
 | ID | Attribute | Target | Why |
 |---|---|---|---|
-| QA1 | Data completeness | ≥ 95% of scheduled AKT calls have a recorded actual time | Gaps in history bias the model and baselines |
+| QA1a | Source coverage within tracked journeys (provisional) | ≥ 95% of non-cancelled calls in tracked journeys have a measured actual time. Result 2026-12-15: 95.57% (107,072/112,040) | Gaps in history bias the model and baselines |
+| QA1b | Import integrity | 100% of the measured calls in a day's file exist in `stop_calls` with the same actual time; checked after each import | A failed or partial import would leave gaps that source coverage does not show |
 | QA2 | Model freshness | Model retrained at least weekly on the last N weeks of history | Captures recent conditions (roadworks, weather, timetable changes) while keeping enough data to learn patterns |
 | QA3 | Prediction accuracy | MAE on held-out test data at least X% lower than B1 (X set after measuring B1) | The model must add value over a simple historical average; test data is unseen, so this also guards against overfitting |
 | QA4 | Prediction latency | p95 < 500 ms per API request | Users expect near-instant results when searching |
 | QA5 | Cost | 0 NOK/month | Student project with no budget |
+
+**Notes on QA1a**
+
+- A journey is tracked if at least one of its calls has a time in Entur's daily file. Calls with `estimated=true` count as not measured.
+- **Reported separately, no target yet:** untracked journeys, i.e. journeys with no time at any stop. 2026-12-15: 322 journeys (3,345 calls).
+- **Provisional:** the file only contains calls Entur received real-time data for, so the true denominator is the planned timetable (FR2). QA1a will be recomputed once FR2 is in place.
+
+Non-cancelled calls in the file for 2026-12-15:
+
+| Group | Calls |
+|---|---|
+| Measured | 107,072 |
+| Estimated | 876 |
+| No time, in 1,016 partially tracked journeys | 4,092 |
+| **Tracked journeys, total** | **112,040** |
+| No time, in 322 untracked journeys | 3,345 |
+| **All** | **115,385** |
 
 ## 6. Constraints
 
 - **Budget:** 0 NOK/month
 - **Team:** Solo developer
 - **Time available:** ≥ 6 h/week; target portfolio-ready v1 by 31.01.2027
-- **Platform:** Must run on free/local infrastructure; the collector must run continuously (24/7)
+- **Platform:** Must run on free/local infrastructure; data import must run at least once per day
 
 ## 7. Out of scope (for now)
 
@@ -60,7 +78,13 @@ Passengers who plan public transport trips in advance, such as students and comm
 
 ## 8. Open questions
 
-- Where does the collector run 24/7 at zero cost?
+- ~~Where does the collector run 24/7 at zero cost?~~ Resolved: 24/7 operation is no longer needed ([ADR-0006](adr/0006-entur-daily-files.md))
 - Where does Entur publish the planned timetable for the next 7 days?
-- What are Entur's rate limits and client identification requirements?
+- ~~What are Entur's rate limits and client identification requirements?~~ Resolved: [ADR-0003](adr/0003-data-source.md)
+- Are untracked journeys concentrated on certain lines? If so, the training data is biased against those lines (QA1a)
 - Web/API stack: ASP.NET, Python, or both? (→ ADR)
+
+## 9. Changes
+
+- **2026-12-16, FR1:** changed from continuous real-time collection to a daily import of completed calls. The original wording assumed that Entur provides no history, but Entur publishes daily files with the same data. Predictions start ~1 hour ahead, so no requirement needs live data. The 24/7 constraint was relaxed to one import per day for the same reason. See [ADR-0006](adr/0006-entur-daily-files.md).
+- **2026-12-16, QA1:** split into QA1a (source coverage within tracked journeys) and QA1b (import integrity), because with Entur's files as the source, gaps at Entur and failed imports are separate problems. Older ADRs that refer to QA1 mean the original target: ≥ 95% of scheduled calls have a recorded actual time. The live collector's 99.90% (106,964/107,072 measured calls, 2026-12-15) is kept as a historical validation result in [ADR-0006](adr/0006-entur-daily-files.md).

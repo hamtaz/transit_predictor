@@ -1,0 +1,80 @@
+# ADR-0006: Use Entur's daily files as the primary history source
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Related requirements:** FR1, FR3, QA1a, QA1b, QA5
+- **Supersedes in part:** ADR-0002 (24/7 collector hosting) and ADR-0003 (2-minute polling)
+
+## Context
+
+ADR-0003 assumed that Entur provides no historical real-time data, so it had to be captured live. That is not the case: Entur publishes gzip-compressed CSV files of SIRI-ET data per datasource, including AKT. There is one file per day for the last 62 days, and monthly files before that.
+
+The live collector needs the developer's PC on 24/7, and any outage longer than about 10 minutes permanently loses trips (ADR-0002). The prediction horizon is ~1 hour to 7 days, and Entur's ~1 hour real-time window is out of scope, so no requirement needs live data.
+
+**Mapping to `stop_calls`** (ADR-0004). Timestamps are UTC strings, e.g. `2026-12-14 04:00:27 UTC`.
+
+| `stop_calls` column | CSV column |
+|---|---|
+| `service_date` (key) | `operatingDate` |
+| `service_journey_id` (key) | `serviceJourneyId` |
+| `stop_sequence` (key) | `sequenceNr` |
+| `line_ref` | `lineRef` |
+| `quay_id` | `stopPointRef` |
+| `aimed_arrival`, `actual_arrival` | `aimedArrivalTime`, `arrivalTime` |
+| `aimed_departure`, `actual_departure` | `aimedDepartureTime`, `departureTime` |
+| `cancelled` | `journeyCancellation`, `stopCancellation` |
+| `estimated` (new, nullable; `db/migrations/0002_add_estimated.sql`) | `estimated` |
+
+**Estimated rows.** Rows with `estimated=true` hold Entur's last prediction, not a measured time. Verified on 2026-12-15: there were 876 such calls, and none had a measured actual time in the collector's data.
+
+**Validation.** The collector's data was compared with Entur's daily file on 2026-12-15:
+
+| Measure | Result |
+|---|---|
+| Finished, non-cancelled calls with an actual time in the file | 107,948 |
+| Of those, found in `stop_calls` | 107,072 |
+| Of those, with an actual time in `stop_calls` | 106,964 |
+| Calls in the file with `estimated=true` | 876 |
+| Measured calls in the file (107,948 − 876) | 107,072 |
+| Collector completeness, measured calls only (106,964 / 107,072) | 99.90% |
+| Mean absolute difference in actual departure time | 0.0 s |
+
+The 99.90% is a historical validation of the collector, not a QA1 result. The two sources agree, so the files can replace the collector without changing what the history means.
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| A: Keep the live collector as primary | Already running and validated; same-day data | Needs the PC on 24/7; outages leave permanent gaps; history starts only when the collector did |
+| B: Run the collector and the daily import permanently | Same-day data; the import fills the collector's gaps | Two pipelines to maintain; still needs the PC on 24/7; no requirement needs same-day data |
+| C: Entur's daily files as primary, collector retired | Backfills existing history; a missed day can be imported later; one simple batch job | No same-day data; depends on Entur continuing to publish the files |
+
+## Decision
+
+Option C, because it meets FR1 without 24/7 operation and adds history from before the collector started:
+
+1. **Backfill:** a one-off import of all available AKT history (daily and monthly files) into `stop_calls`.
+2. **Daily import:** yesterday's file is imported into `stop_calls` every day.
+3. **Estimated rows:** rows with `estimated=true` are imported with `estimated = true`, but excluded from training and evaluation. They count as not measured in QA1a and are not checked by QA1b.
+4. **Collector:** retired from production once the daily import runs reliably. Until then it keeps running as described in ADR-0002 and ADR-0003. The code stays in the repo as a validated reference implementation.
+
+The rest of ADR-0002 (PostgreSQL on the developer's PC) and ADR-0004, extended with the estimated flag column, still apply.
+
+### Upsert rule
+
+The loader extends the ADR-0004 upsert. An actual time is measured when it is present and `estimated` is false or NULL (collector rows have NULL).
+
+| # | Rule | Planned test |
+|---|---|---|
+| 1 | A measured value is never overwritten by an estimated one | Store a measured row (once with `estimated` false, once NULL), upsert an estimated row with other times: actual times and flag are unchanged |
+| 2 | An estimated value is overwritten by a measured one | Store an estimated row, upsert a measured row: actual times are the measured ones and `estimated` is false |
+| 3 | Nulls never overwrite anything (existing `COALESCE` behaviour), except in rule 4 | Store a complete row, upsert the same key with nulls: all stored values are kept |
+| 4 | When a measured row replaces an estimated one, both actual times are replaced as a unit, including nulls | Store an estimated row with both actual times, upsert a measured row with only an arrival time: the arrival is the measured one, the departure is NULL and `estimated` is false |
+
+Rule 4 is needed because `estimated` covers the whole row: keeping one estimated time in a row marked as measured would let an estimate into training. A row without any actual time is not measured, so it never clears a stored estimate or changes its flag.
+
+## Consequences
+
+- **Easier:** the PC only needs to be on once per day. Imports build on the `COALESCE` upsert from ADR-0004, so they can be repeated safely and nulls never overwrite existing data. Our own database keeps history beyond Entur's 62-day daily window.
+- **Harder:** `stop_calls` gets a new `estimated` column, and training, evaluation and QA1 queries must take it into account (measured = has an actual time and `estimated IS NOT TRUE`). The upsert is more complex than plain `COALESCE`. The download is manual at first; automation is decided in a later step. History depth depends on Entur's retention. Same-day or live predictions would need the collector again (v2).
+- **Revisit if:** Entur stops publishing the files or changes their format or retention, or a requirement for same-day predictions is added.

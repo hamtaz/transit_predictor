@@ -1,6 +1,7 @@
 # ADR-0003: Collect real-time data from the SIRI-ET feed every 2 minutes
 
 - **Status:** Accepted
+- **Note:** Superseded in part by [ADR-0006](0006-entur-daily-files.md): the 2-minute polling, and the assumption that Entur provides no historical real-time data.
 - **Date:** 2026-12-13
 - **Related requirements:** FR1, QA1
 
