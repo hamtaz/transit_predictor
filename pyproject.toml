@@ -21,4 +21,4 @@ requires = ["uv_build>=0.9,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "collector"
+module-name = ["collector", "importer"]

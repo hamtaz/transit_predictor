@@ -2,7 +2,7 @@ import gzip
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
@@ -35,13 +35,13 @@ def poll(client_name, database_url, archive_dir):
         resp = requests.get(URL, headers={"ET-Client-Name": client_name}, timeout=30)
         resp.raise_for_status()
         try:
-            archive(archive_dir, resp.content, datetime.now(timezone.utc))
-        except Exception as e:
+            archive(archive_dir, resp.content, datetime.now(UTC))
+        except Exception as e:  # noqa: BLE001 - a failed poll must not stop the collector
             errors.append(f"archive {type(e).__name__}: {e}")
         journeys, parsed = parse(resp.content)
         with psycopg.connect(database_url) as conn:
             rows = upsert(conn, parsed)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - a failed poll must not stop the collector
         errors.append(f"{type(e).__name__}: {e}")
     log.info("journeys=%d rows=%d duration=%.2fs errors=%s",
              journeys, rows, time.monotonic() - start, errors or None)

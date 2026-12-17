@@ -38,7 +38,23 @@ uv run python -m collector
 
 On the Windows host the collector runs as the scheduled task "Transit Collector" (see [ADR-0002](docs/adr/0002-collector-hosting.md)); its output is appended to `task.log`.
 
-Tests: `uv run pytest`. The upsert test runs only when `TEST_DATABASE_URL` is set; it rolls back its changes.
+### Import Entur daily files
+
+Accepts `.csv` and `.csv.gz`; safe to repeat (see [ADR-0006](docs/adr/0006-entur-daily-files.md)).
+
+```bash
+uv run python -m importer data/akt_2026-12-15.csv
+```
+
+### Checks
+
+```bash
+createdb -U postgres transit_delay_test   # once, then set TEST_DATABASE_URL in .env
+uv run ruff check .
+uv run pytest
+```
+
+Database tests are skipped when `TEST_DATABASE_URL` is not set. They apply `db/schema.sql` and the migrations, and roll back their changes.
 
 ## Docs
 

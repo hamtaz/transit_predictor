@@ -1,5 +1,5 @@
-from datetime import date, datetime
 import xml.etree.ElementTree as ET
+from datetime import date, datetime
 
 NS = "{http://www.siri.org.uk/siri}"
 

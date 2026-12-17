@@ -31,7 +31,6 @@ Passengers who plan public transport trips in advance, such as students and comm
 | FR7 | The system shall retrain the model periodically as new history is collected. | Could |
 
 
-
 ## 5. Quality attributes
 
 | ID | Attribute | Target | Why |

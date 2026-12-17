@@ -1,0 +1,32 @@
+import os
+from pathlib import Path
+
+import psycopg
+import pytest
+from dotenv import load_dotenv
+
+DB = Path(__file__).parent.parent / "db"
+
+load_dotenv()
+
+
+@pytest.fixture
+def conn():
+    """Connection to the test database with an empty stop_calls; rolled back afterwards."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL not set")
+    with psycopg.connect(url) as conn:
+        assert conn.info.dbname.endswith("_test"), (
+            "refusing to run against a non-test database"
+        )
+        try:
+            for script in [
+                DB / "schema.sql",
+                *sorted((DB / "migrations").glob("*.sql")),
+            ]:
+                conn.execute(script.read_text(encoding="utf-8"))
+            conn.execute("TRUNCATE stop_calls")
+            yield conn
+        finally:
+            conn.rollback()
