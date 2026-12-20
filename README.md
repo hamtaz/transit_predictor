@@ -46,6 +46,14 @@ Accepts `.csv` and `.csv.gz`; safe to repeat (see [ADR-0006](docs/adr/0006-entur
 uv run python -m importer data/akt_2026-12-15.csv
 ```
 
+### Backfill history
+
+Downloads Entur's monthly and daily files to `RAW_DIR` (default `data/raw`) and imports them, oldest first. Safe to repeat; files already downloaded are not fetched again. Without `--from`, history goes back to 2020-01.
+
+```bash
+uv run python -m importer.backfill --datasource AKT --from 2025-12-01 --dry-run
+```
+
 ### Checks
 
 ```bash

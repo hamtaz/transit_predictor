@@ -18,7 +18,7 @@ def parse_bool(value):
 
 
 def map_row(row):
-    """Map one CSV row to stop_calls columns."""
+    """Map one CSV row to stop_calls columns, plus recorded_at for deduplication."""
     return {
         "service_date": date.fromisoformat(row["operatingDate"]),
         "service_journey_id": row["serviceJourneyId"],
@@ -32,6 +32,7 @@ def map_row(row):
         "cancelled": parse_bool(row["journeyCancellation"])
         or parse_bool(row["stopCancellation"]),
         "estimated": parse_bool(row["estimated"]),
+        "recorded_at": parse_time(row["recordedAtTime"]),
     }
 
 
