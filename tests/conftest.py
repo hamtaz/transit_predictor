@@ -12,7 +12,7 @@ load_dotenv()
 
 @pytest.fixture
 def conn():
-    """Connection to the test database with an empty stop_calls; rolled back afterwards."""
+    """Connection to the test database with empty tables; rolled back afterwards."""
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("TEST_DATABASE_URL not set")
@@ -26,7 +26,7 @@ def conn():
                 *sorted((DB / "migrations").glob("*.sql")),
             ]:
                 conn.execute(script.read_text(encoding="utf-8"))
-            conn.execute("TRUNCATE stop_calls")
+            conn.execute("TRUNCATE stop_calls, planned_calls")
             yield conn
         finally:
             conn.rollback()

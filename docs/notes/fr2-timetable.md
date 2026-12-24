@@ -14,9 +14,9 @@ Supports [ADR-0007](../adr/0007-planned-timetable-gtfs.md).
 
 ## Join check
 
-**Result:** 96.5% of last week's trip IDs in `stop_calls` are in the GTFS file (6,954 of 7,209; 255 are not).
+**Result:** 96.5% of the trip IDs from 15–21 December 2026 in `stop_calls` are in the GTFS file (6,954 of 7,209; 255 are not).
 
-**Date:** <!-- TODO: date the check was run, and the service dates "last week" covered -->
+**Service dates checked:** 2026-12-15 to 2026-12-21. <!-- TODO: date the check was run -->
 
 **Query:**
 

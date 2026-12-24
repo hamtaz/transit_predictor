@@ -1,6 +1,6 @@
 # ADR-0007: Use AKT GTFS as the planned timetable source
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Related requirements:** FR2, QA1a
 
