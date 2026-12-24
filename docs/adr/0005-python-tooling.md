@@ -32,6 +32,13 @@ The fixed v1 stack is uv with Python 3.12. The collector was first set up differ
 - **ruff** for lint and format, as a dev dependency.
 - **pytest** for tests, as a dev dependency.
 
+### Additions
+
+*Added 2026-12-24.*
+
+- **httpx** (fixed stack) is the HTTP client for the history import, `importer.backfill`.
+- **PostgreSQL 19** is the installed database version (19.0 on Windows).
+
 ## Consequences
 
 - **Easier:** the package is installed editable from the `src` layout, so `python -m collector` works from any directory without `PYTHONPATH`, including in the scheduled task. `uv.lock` is committed, so every machine gets the same versions. `uv sync` is the only setup step.

@@ -23,7 +23,7 @@ Predicts AKT (Agder) bus delays from Entur SIRI-ET data. Python + PostgreSQL, ru
 - Tests: `uv run pytest`
 - Lint: `uv run ruff check .`
 - Import daily files: `uv run python -m importer <file> [<file> ...]`
-- Run collector: `uv run python -m collector` (on the host: scheduled task "Transit Collector")
+- Run collector (retired, reference only): `uv run python -m collector`
 
 ## When done
 - List the files changed, what changed and why, and how to verify it.

@@ -2,15 +2,18 @@
   "items": [
     {
       "name": "siri-et/monthly/2020-02/AKT/000000000001.csv.gz",
-      "size": "12461115"
+      "size": "12461115",
+      "md5Hash": "PoiM6L3DML+Ned3iDD6Wdg=="
     },
     {
       "name": "siri-et/monthly/2020-02/AKT/000000000002.csv.gz",
-      "size": "13091247"
+      "size": "13091247",
+      "md5Hash": "HEEh3P5ubYrSGb5tWsubvQ=="
     },
     {
       "name": "siri-et/monthly/2020-02/AKT/000000000003.csv.gz",
-      "size": "9203316"
+      "size": "9203316",
+      "md5Hash": "FsRVuiVTWIa4yi/SMR/HcQ=="
     }
   ]
 }

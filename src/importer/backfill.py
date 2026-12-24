@@ -1,10 +1,12 @@
 import argparse
+import base64
+import hashlib
 import logging
 import os
 import re
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,12 +26,19 @@ RETRY_DELAYS = (1, 5, 20)
 log = logging.getLogger("importer.backfill")
 
 
+def md5(path):
+    """Base64 MD5, as in the GCS listing."""
+    with path.open("rb") as f:
+        return base64.b64encode(hashlib.file_digest(f, "md5").digest()).decode()
+
+
 class RemoteFile(NamedTuple):
     kind: str
     period: str
     datasource: str
     shard: str
     size: int
+    md5: str
 
     @property
     def key(self):
@@ -44,15 +53,15 @@ class RemoteFile(NamedTuple):
 
     def is_downloaded(self, raw_dir):
         path = self.path(raw_dir)
-        return path.exists() and path.stat().st_size == self.size
+        return path.exists() and md5(path) == self.md5
 
 
-def parse_name(name, size):
+def parse_name(name, size, md5_hash):
     match = NAME.fullmatch(name)
     if not match:
         raise ValueError(f"unexpected object name {name!r}")
     kind, period, datasource, shard = filter(None, match.groups())
-    return RemoteFile(kind, period, datasource, shard, size)
+    return RemoteFile(kind, period, datasource, shard, size, md5_hash)
 
 
 def retry(call):
@@ -75,7 +84,7 @@ def discover(client, datasource):
     params = {
         "prefix": "siri-et/",
         "matchGlob": f"siri-et/*/*/{datasource}/*.csv.gz",
-        "fields": "nextPageToken,items(name,size)",
+        "fields": "nextPageToken,items(name,size,md5Hash)",
     }
 
     def get_page():
@@ -84,7 +93,10 @@ def discover(client, datasource):
     files = []
     while True:
         page = retry(get_page)
-        files += [parse_name(i["name"], int(i["size"])) for i in page.get("items", [])]
+        files += [
+            parse_name(i["name"], int(i["size"]), i["md5Hash"])
+            for i in page.get("items", [])
+        ]
         if "nextPageToken" not in page:
             return sorted(files, key=lambda f: (f.kind != "monthly", f.period, f.shard))
         params["pageToken"] = page["nextPageToken"]
@@ -112,8 +124,8 @@ def download(client, file, raw_dir):
                 f.write(chunk)
 
     retry(fetch)
-    if part.stat().st_size != file.size:
-        raise ValueError(f"expected {file.size} bytes, got {part.stat().st_size}")
+    if (actual := md5(part)) != file.md5:
+        raise ValueError(f"expected MD5 {file.md5}, got {actual}")
     part.replace(path)
     return path
 
@@ -202,12 +214,21 @@ def main():
     parser.add_argument(
         "--to", dest="end", type=date.fromisoformat, metavar="YYYY-MM-DD"
     )
+    parser.add_argument(
+        "--days", type=int, metavar="N", help="only the daily files for the last N days"
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if not args.datasource.isalnum():
         parser.error("--datasource must be alphanumeric")
     if args.start and args.end and args.start > args.end:
         parser.error("--from is after --to")
+    if args.days is not None:
+        if args.start or args.end:
+            parser.error("--days can't be combined with --from/--to")
+        if args.days < 1:
+            parser.error("--days must be at least 1")
+        args.start = date.today() - timedelta(days=args.days)
 
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -219,6 +240,7 @@ def main():
             f
             for f in discover(client, args.datasource)
             if in_range(f, args.start, args.end)
+            and (args.days is None or f.kind == "daily")
         ]
         if not files:
             sys.exit("no files found")

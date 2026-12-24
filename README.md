@@ -4,7 +4,7 @@
 
 ## Status
 
-<!-- Current phase and what works today -->
+Ingests 12 months of AKT stop-call data (35M rows) from Entur's daily SIRI-ET exports, with 100% measured import integrity and a daily scheduled refresh.
 
 ## Architecture
 
@@ -14,12 +14,13 @@ See [docs/02-architecture.md](docs/02-architecture.md) for details.
 
 ## Results
 
-<!-- Real measured numbers only -->
+| Baseline | MAE (seconds) |
+|---|---|
+| B0 (schedule) | 223.7 |
+| B1 (median) | 116.1 |
+| B1-mean | 117.1 |
 
-| Metric | Baseline | Model |
-|---|---|---|
-| MAE (seconds) | | |
-| API latency p95 (ms) | | |
+Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs/results/baselines.md](docs/results/baselines.md). The model's target is an MAE of 104.5 s or lower, 10% below B1.
 
 ## Run it
 
@@ -36,7 +37,7 @@ psql "$DATABASE_URL" -f db/schema.sql
 uv run python -m collector
 ```
 
-On the Windows host the collector runs as the scheduled task "Transit Collector" (see [ADR-0002](docs/adr/0002-collector-hosting.md)); its output is appended to `task.log`.
+The collector is no longer run in production: the [daily import](#daily-import) replaced it on 2026-12-22 (see [ADR-0006](docs/adr/0006-entur-daily-files.md)). The code is kept as a reference implementation.
 
 ### Import Entur daily files
 
@@ -48,11 +49,13 @@ uv run python -m importer data/akt_2026-12-15.csv
 
 ### Backfill history
 
-Downloads Entur's monthly and daily files to `RAW_DIR` (default `data/raw`) and imports them, oldest first. Safe to repeat; files already downloaded are not fetched again. Without `--from`, history goes back to 2020-01.
+Downloads Entur's monthly and daily files to `RAW_DIR` (default `data/raw`) and imports them, oldest first. Safe to repeat; files already downloaded are only fetched again if Entur has changed them (MD5). Without `--from`, history goes back to 2020-01.
 
 ```bash
 uv run python -m importer.backfill --datasource AKT --from 2025-12-01 --dry-run
 ```
+
+`--days N` imports only the daily files for the last N days, and can't be combined with `--from`/`--to`.
 
 ### Checks
 
@@ -63,6 +66,31 @@ uv run pytest
 ```
 
 Database tests are skipped when `TEST_DATABASE_URL` is not set. They apply `db/schema.sql` and the migrations, and roll back their changes.
+
+## Operations
+
+### Daily import
+
+On the Windows host, the scheduled task "Transit Daily Import" imports the last 30 days at 09:00 every day (see [ADR-0006](docs/adr/0006-entur-daily-files.md#how-the-daily-import-runs)). Register it from the repo root in PowerShell as administrator:
+
+```powershell
+$repo = (Get-Location).Path
+New-Item -ItemType Directory -Force "$repo\data\logs" | Out-Null
+$command = "`"$repo\.venv\Scripts\python.exe`" -m importer.backfill --datasource AKT --days 30 >> `"$repo\data\logs\daily_import.log`" 2>&1"
+$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$command`"" -WorkingDirectory $repo
+$trigger = New-ScheduledTaskTrigger -Daily -At 09:00
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Transit Daily Import" -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+```
+
+Run it once and check the result (`LastTaskResult` is 0 on success, 1 if any file failed):
+
+```powershell
+Start-ScheduledTask -TaskName "Transit Daily Import"
+Get-ScheduledTaskInfo -TaskName "Transit Daily Import"
+Get-Content data\logs\daily_import.log -Tail 5
+```
 
 ## Docs
 

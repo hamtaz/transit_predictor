@@ -3,19 +3,23 @@
   "items": [
     {
       "name": "siri-et/daily/2026-12-15/AKT/000000000000.csv.gz",
-      "size": "1848699"
+      "size": "1848699",
+      "md5Hash": "odqoLZkwzaDI4sdfL9uzMg=="
     },
     {
       "name": "siri-et/daily/2026-12-16/AKT/000000000000.csv.gz",
-      "size": "1844809"
+      "size": "1844809",
+      "md5Hash": "AZRzb3hDsb8EvFaAEKN5+A=="
     },
     {
       "name": "siri-et/monthly/2020-01/AKT/000000000000.csv.gz",
-      "size": "2851993"
+      "size": "2851993",
+      "md5Hash": "qeIJH1Pteh/SqD9gfg0cnw=="
     },
     {
       "name": "siri-et/monthly/2020-02/AKT/000000000000.csv.gz",
-      "size": "6302826"
+      "size": "6302826",
+      "md5Hash": "zg9lzn30zpcUhRSHY3CLeg=="
     }
   ]
 }
