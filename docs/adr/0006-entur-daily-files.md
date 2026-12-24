@@ -73,6 +73,21 @@ The loader extends the ADR-0004 upsert. An actual time is measured when it is pr
 
 Rule 4 is needed because `estimated` covers the whole row: keeping one estimated time in a row marked as measured would let an estimate into training. A row without any actual time is not measured, so it never clears a stored estimate or changes its flag.
 
+### Duplicate keys within a file
+
+*Added 2026-12-18.* The upsert rule covers conflicts between a file and the database. A file can also contain the same key more than once. Of 106 files (36,790,646 rows), this happens for one key: `monthly/2026-01/AKT/000000000004.csv.gz`, 2026-01-30, `AKT:ServiceJourney:47137_71_2_175800_176400_3932612`, sequence 2. One of its two rows is an estimate with an aimed time from the previous day.
+
+One whole row per key is kept, chosen before the upsert:
+
+| # | Rule | Test |
+|---|---|---|
+| 1 | A measured row beats one that is not measured (measured as defined above, so `estimated=false` without an actual time is not enough) | A measured row and later rows with an estimate and without times: the measured one is stored |
+| 2 | Then the latest `recordedAtTime` wins | An earlier estimate and a later row without times: the later row is stored, with no times from the estimate |
+| 3 | Rows that still tie and are identical in all imported columns collapse into one | The same row twice: stored once |
+| 4 | Rows that still tie but differ fail the whole file | Two measured rows with the same `recordedAtTime` and different times: error, nothing is stored |
+
+Fields are not merged, because that could combine the aimed time of one row with the actual time of another. An estimate is not ranked above a row without times, so a later row without times can replace a valid estimate within a file. This is acceptable because estimates are excluded from training. `recordedAtTime` is only used for this choice and is not stored. The number of dropped rows is logged per file, since QA1b only checks the rows that are kept.
+
 ## Consequences
 
 - **Easier:** the PC only needs to be on once per day. Imports build on the `COALESCE` upsert from ADR-0004, so they can be repeated safely and nulls never overwrite existing data. Our own database keeps history beyond Entur's 62-day daily window.

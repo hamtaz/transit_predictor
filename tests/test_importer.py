@@ -2,6 +2,7 @@ import csv
 import gzip
 from datetime import UTC, date, datetime
 
+import psycopg
 import pytest
 
 from importer.daily_file import map_row, parse_bool, parse_time
@@ -98,6 +99,7 @@ def test_map_row():
         "actual_departure": datetime(2026, 12, 14, 4, 2, 3, tzinfo=UTC),
         "cancelled": False,
         "estimated": False,
+        "recorded_at": datetime(2026, 12, 14, 5, 21, 29, 270796, tzinfo=UTC),
     }
     assert map_row(ESTIMATED)["estimated"] is True
 
@@ -169,3 +171,36 @@ def test_importing_same_file_twice_is_idempotent(conn, load):
     assert (first.read, first.inserted, first.updated) == (3, 3, 0)
     assert (second.read, second.inserted, second.updated) == (3, 0, 3)
     assert (second.measured, second.matched) == (1, 1)
+
+
+EARLIER = {"recordedAtTime": "2026-12-14 05:00:00.99419 UTC"}
+LATER = {"recordedAtTime": "2026-12-14 06:00:00.5 UTC"}
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_duplicate_in_file_measured_beats_later_not_measured(conn, load, order):
+    rows = [MEASURED | EARLIER, ESTIMATED | LATER, NO_TIMES | LATER]
+    result = load(*rows[::order])
+    assert actuals(conn) == MEASURED_ACTUALS
+    assert (result.read, result.dropped, result.inserted) == (3, 2, 1)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_duplicate_in_file_latest_recorded_wins_as_whole_row(conn, load, order):
+    rows = [ESTIMATED | EARLIER, NO_TIMES | LATER]
+    result = load(*rows[::order])
+    assert actuals(conn) == (None, None, False)
+    assert result.dropped == 1
+
+
+def test_exact_duplicates_in_file_collapse(conn, load):
+    result = load(MEASURED, MEASURED)
+    assert actuals(conn) == MEASURED_ACTUALS
+    assert (result.read, result.dropped, result.inserted) == (2, 1, 1)
+
+
+def test_differing_duplicates_that_tie_fail_the_file(conn, load):
+    other = MEASURED | {"arrivalTime": "2026-12-14 04:05:00 UTC"}
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        load(MEASURED, other, ROW | {"sequenceNr": "3"})
+    assert table(conn) == []

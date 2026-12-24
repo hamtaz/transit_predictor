@@ -81,6 +81,7 @@ Non-cancelled calls in the file for 2026-12-15:
 - Where does Entur publish the planned timetable for the next 7 days?
 - ~~What are Entur's rate limits and client identification requirements?~~ Resolved: [ADR-0003](adr/0003-data-source.md)
 - Are untracked journeys concentrated on certain lines? If so, the training data is biased against those lines (QA1a)
+- Outlier check before training: Entur data can contain aimed times from the wrong day (seen in monthly/2026-01 shard 4, ~5 h false delay). Measure how many |delay| > 2 h exist and decide a filter rule in the baseline phase.
 - Web/API stack: ASP.NET, Python, or both? (→ ADR)
 
 ## 9. Changes

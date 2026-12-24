@@ -23,17 +23,9 @@ def main():
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
         for path in files:
             start = time.monotonic()
-            r = import_file(conn, path)
+            result = import_file(conn, path)
             log.info(
-                "file=%s read=%d inserted=%d updated=%d qa1b=%d/%d (%s) duration=%.2fs",
-                path,
-                r.read,
-                r.inserted,
-                r.updated,
-                r.matched,
-                r.measured,
-                f"{r.matched / r.measured:.2%}" if r.measured else "n/a",
-                time.monotonic() - start,
+                "file=%s %s duration=%.2fs", path, result, time.monotonic() - start
             )
 
 
