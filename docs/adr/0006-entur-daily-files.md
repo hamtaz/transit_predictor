@@ -75,7 +75,7 @@ Rule 4 is needed because `estimated` covers the whole row: keeping one estimated
 
 ### The files are not a perfect superset
 
-*Added 2026-12-24.* 185 calls (14 journeys) existed only in the collector's data, not in Entur's files. `stop_calls` must therefore never be rebuilt from the files alone, and the database needs backups.
+*Added 2026-12-24.* 185 calls (14 journeys) existed only in the collector's data, not in Entur's files. `stop_calls` must therefore never be rebuilt from the files alone (see Backup under Consequences).
 
 ### Duplicate keys within a file
 
@@ -104,4 +104,5 @@ Fields are not merged, because that could combine the aimed time of one row with
 
 - **Easier:** the PC only needs to be on once per day. Imports build on the `COALESCE` upsert from ADR-0004, so they can be repeated safely and nulls never overwrite existing data. Our own database keeps history beyond Entur's 62-day daily window.
 - **Harder:** `stop_calls` gets a new `estimated` column, and training, evaluation and QA1 queries must take it into account (measured = has an actual time and `estimated IS NOT TRUE`). The upsert is more complex than plain `COALESCE`. History depth depends on Entur's retention. Same-day or live predictions would need the collector again (v2).
+- **Backup:** the 2026-12-23 `pg_dump` (~500 MB) is kept off-machine (USB); it holds the 185 collector-only calls, the only data not recoverable from Entur's files. Everything else is rebuilt with `importer.backfill`. A scheduled backup is to be set up on the main data machine.
 - **Revisit if:** Entur stops publishing the files or changes their format or retention, or a requirement for same-day predictions is added.
