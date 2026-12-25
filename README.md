@@ -88,6 +88,20 @@ uv run python -m importer.timetable --days 7
 uv run python -m model.predict --days 7
 ```
 
+### Run the API
+
+Read-only API on top of the predictions; see [ADR-0010](docs/adr/0010-api-and-serving.md#endpoints). The docs are at <http://127.0.0.1:8000/docs>. A database created before the stop names existed needs `db/migrations/0007_stops_and_headsigns.sql` first, and then one run of the [daily pipeline](#daily-pipeline).
+
+```bash
+uv run uvicorn api.main:app --reload
+```
+
+With the API running, measure QA4 (p95 below 500 ms) on the 20 busiest stops:
+
+```bash
+uv run python -m api.benchmark
+```
+
 ### Checks
 
 ```bash

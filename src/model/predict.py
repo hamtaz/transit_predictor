@@ -13,11 +13,34 @@ import numpy as np
 import psycopg
 from dotenv import load_dotenv
 
+from evaluation.baselines import DAY_TYPE, MEASURED
 from importer.timetable import OSLO, window
-from model.features import PLANNED_CALLS, temporary_history
+from model.features import PLANNED_CALLS, history_window, temporary_history
 from model.tune import KEYS, load_frame
 
 VERSION = "v2"
+MIN_TRIP_DAYS = 3
+
+STORE = f"""
+WITH own_trip AS (
+    SELECT service_journey_id, quay_id, {DAY_TYPE} AS day_type
+    FROM stop_calls
+    WHERE service_date BETWEEN %(first)s AND %(last)s AND {MEASURED}
+    GROUP BY 1, 2, 3
+    HAVING count(DISTINCT service_date) >= %(min_days)s
+)
+INSERT INTO predictions (service_date, service_journey_id, stop_sequence,
+    quay_id, line_ref, aimed_departure, predicted_delay_s,
+    predicted_departure, model_version, history_level)
+SELECT service_date, p.service_journey_id, stop_sequence,
+    p.quay_id, line_ref, aimed_departure, delay,
+    aimed_departure + delay * interval '1 second', %(version)s,
+    CASE WHEN o.day_type IS NOT NULL THEN 1 ELSE history_level END
+FROM (SELECT *, {DAY_TYPE} AS day_type FROM planned_calls) p
+JOIN scored USING (service_date, service_journey_id, stop_sequence)
+LEFT JOIN own_trip o ON o.service_journey_id = p.service_journey_id
+    AND o.quay_id = p.quay_id AND o.day_type = p.day_type
+"""
 
 log = logging.getLogger("model.predict")
 
@@ -36,9 +59,8 @@ def predict(conn, model, known, days, version=VERSION):
         ).fetchone()[0]
         log.info("skipped rows=%d (the last stop of each trip)", skipped)
         delays = model.predict(rows[model.feature_name()])
-        levels = np.select(
-            [rows["trip_median"].notna(), rows["line_median"].notna()], [1, 2], 3
-        ).tolist()
+        history = rows["trip_count"].notna() | rows["line_count"].notna()
+        levels = np.where(history, 2, 3).tolist()  # STORE raises 2 to 1
         conn.execute(
             "CREATE TEMP TABLE scored (service_date date, service_journey_id text,"
             " stop_sequence integer, delay integer, history_level smallint)"
@@ -53,18 +75,15 @@ def predict(conn, model, known, days, version=VERSION):
             ):
                 copy.write_row((*key, int(sequence), round(delay), level))
         conn.execute("DELETE FROM predictions WHERE service_date = ANY(%s)", (days,))
+        first, last = history_window(days[0])
         conn.execute(
-            """
-            INSERT INTO predictions (service_date, service_journey_id, stop_sequence,
-                quay_id, line_ref, aimed_departure, predicted_delay_s,
-                predicted_departure, model_version, history_level)
-            SELECT service_date, service_journey_id, stop_sequence,
-                quay_id, line_ref, aimed_departure, delay,
-                aimed_departure + delay * interval '1 second', %s, history_level
-            FROM planned_calls
-            JOIN scored USING (service_date, service_journey_id, stop_sequence)
-            """,
-            (version,),
+            STORE,
+            {
+                "version": version,
+                "first": first,
+                "last": last,
+                "min_days": MIN_TRIP_DAYS,
+            },
         )
         conn.execute("DROP TABLE scored")
         return dict(

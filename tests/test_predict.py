@@ -177,11 +177,17 @@ def test_the_last_stop_is_found_per_day_and_without_a_departure_time(conn, plan)
 
 
 def test_history_level(conn, plan, ran):
-    ran(TODAY - timedelta(7), 60)
+    for days in (7, 6, 5):
+        ran(TODAY - timedelta(days), 60)
+    for days, sequence in ((4, 1), (4, 2), (3, 1)):
+        ran(TODAY - timedelta(days), 60, trip="T0", sequence=sequence)
+    plan(TODAY, trip="T0")  # 3 calls of its own, but only 2 days
+    plan(TODAY + timedelta(5), trip="T1")  # Saturday: no history for the day type
     plan(TODAY, trip="T1")
     plan(TODAY, trip="T2")  # same line, quay and hour
     plan(TODAY, trip="T3", hour=12)
     predict(conn, TripMedian(), KNOWN, DAYS)
     assert conn.execute(
-        "SELECT service_journey_id, history_level FROM predictions ORDER BY 1"
-    ).fetchall() == [("T1", 1), ("T2", 2), ("T3", 3)]
+        "SELECT service_journey_id, history_level FROM predictions"
+        " ORDER BY service_date, service_journey_id"
+    ).fetchall() == [("T0", 2), ("T1", 1), ("T2", 2), ("T3", 3), ("T1", 3)]

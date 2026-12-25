@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS planned_calls (
     direction_id        smallint,
     aimed_arrival       timestamptz,
     aimed_departure     timestamptz,
+    trip_headsign       text,
+    stop_headsign       text, -- replaces trip_headsign at this stop when set
+    line_number         text, -- shown to passengers, e.g. M1 for AKT:Line:1001
     PRIMARY KEY (service_date, service_journey_id, stop_sequence)
 );
 
@@ -61,6 +64,15 @@ CREATE TABLE IF NOT EXISTS predictions (
     predicted_departure  timestamptz NOT NULL,
     model_version        text        NOT NULL,
     created_at           timestamptz NOT NULL DEFAULT now(),
-    history_level        smallint, -- 1 = own trip history, 2 = line only, 3 = none
+    history_level        smallint, -- 1 = own trip, 3+ days; 2 = less, or line only; 3 = none
     PRIMARY KEY (service_date, service_journey_id, stop_sequence)
+);
+
+-- Quays from GTFS stops.txt, replaced by every timetable import.
+CREATE TABLE IF NOT EXISTS stops (
+    quay_id         text              PRIMARY KEY,
+    stop_name       text              NOT NULL,
+    parent_station  text,
+    lat             double precision,
+    lon             double precision
 );

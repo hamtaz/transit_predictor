@@ -34,6 +34,9 @@ COLUMNS = [
     "direction_id",
     "aimed_arrival",
     "aimed_departure",
+    "trip_headsign",
+    "stop_headsign",
+    "line_number",
 ]
 
 log = logging.getLogger("importer.timetable")
@@ -96,6 +99,10 @@ def planned_rows(feed, days):
         for row in read_table(feed, "trips.txt")
         if services.get(row["service_id"])
     }
+    line_numbers = {
+        row["route_id"]: row["route_short_name"]
+        for row in read_table(feed, "routes.txt")
+    }
     for call in read_table(feed, "stop_times.txt"):
         if trip := trips.get(call["trip_id"]):
             for day in services[trip["service_id"]]:
@@ -108,11 +115,30 @@ def planned_rows(feed, days):
                     trip.get("direction_id") or None,
                     to_timestamp(day, call["arrival_time"]),
                     to_timestamp(day, call["departure_time"]),
+                    trip.get("trip_headsign") or None,
+                    call.get("stop_headsign") or None,
+                    line_numbers.get(trip["route_id"]) or None,
                 )
 
 
+def quays(feed):
+    """Yield the quays of stops.txt, without the stop places they belong to."""
+    for row in read_table(feed, "stops.txt"):
+        if row.get("location_type") in (None, "", "0"):
+            yield (
+                row["stop_id"],
+                row["stop_name"],
+                row.get("parent_station") or None,
+                row["stop_lat"] or None,
+                row["stop_lon"] or None,
+            )
+
+
 def import_timetable(conn, path, days):
-    """Replace planned_calls for the given days, all or nothing; return rows per day."""
+    """Replace stops, and planned_calls for the given days, all or nothing.
+
+    Return planned_calls rows per day.
+    """
     counts = Counter()
     with zipfile.ZipFile(path) as feed, conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM planned_calls WHERE service_date = ANY(%s)", (days,))
@@ -120,6 +146,10 @@ def import_timetable(conn, path, days):
             for row in planned_rows(feed, days):
                 copy.write_row(row)
                 counts[row[0]] += 1
+        cur.execute("DELETE FROM stops")
+        with cur.copy("COPY stops FROM STDIN") as copy:
+            for row in quays(feed):
+                copy.write_row(row)
         if not counts:
             raise ValueError(f"{path} has no trips for {days[0]}..{days[-1]}")
     return counts
