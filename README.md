@@ -19,8 +19,11 @@ See [docs/02-architecture.md](docs/02-architecture.md) for details.
 | B0 (schedule) | 223.7 |
 | B1 (median) | 116.1 |
 | B1-mean | 117.1 |
+| Model v1 (LightGBM) | 113.2 |
 
-Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs/results/baselines.md](docs/results/baselines.md). The model's target is an MAE of 104.5 s or lower, 10% below B1.
+Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs/results/baselines.md](docs/results/baselines.md).
+
+**Model v1 does not meet the accuracy target (QA3).** Its MAE is 113.2 s against 116.1 s for B1 (-2.4%); the target is 104.5 s or lower, 10% below B1. On trips without their own history, where B1 uses a fallback, it is 8.1% better than B1. Details in [docs/results/model_v1.md](docs/results/model_v1.md).
 
 ## Run it
 
@@ -56,6 +59,22 @@ uv run python -m importer.backfill --datasource AKT --from 2025-12-01 --dry-run
 ```
 
 `--days N` imports only the daily files for the last N days, and can't be combined with `--from`/`--to`.
+
+### Train and evaluate the model
+
+Trains on the imported history, writes [docs/results/model_v1.md](docs/results/model_v1.md) and saves the model to `MODEL_DIR` (default `data/models`); see [ADR-0009](docs/adr/0009-delay-model.md). The first run also builds the history tables `hist_trip` and `hist_line`; later runs reuse them. Don't run it twice at the same time.
+
+```bash
+uv run python -m model
+```
+
+The daily import can change rows up to 30 days old, but stored history is not updated. Add `--rebuild-history` to compute both tables again from `stop_calls` before training:
+
+```bash
+uv run python -m model --rebuild-history
+```
+
+A database created before these tables existed needs `db/migrations/0004_model_history.sql` first.
 
 ### Checks
 
