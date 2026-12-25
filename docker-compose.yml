@@ -1,0 +1,49 @@
+x-app: &app
+  build: .
+  image: transit-predictor
+  environment:
+    DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/transit_delay
+    ET_CLIENT_NAME: ${ET_CLIENT_NAME:-selfhosted-transitpredictor}
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: transit_delay
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    # Parallel queries need more than Docker's 64 MB default
+    shm_size: 1gb
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./db:/db:ro
+      - ./db/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # Over TCP, because the first start runs init.sh on a server without it
+      test: pg_isready -h 127.0.0.1 -U postgres -d transit_delay
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data/models:/app/data/models:ro
+
+  # On demand: docker compose run --rm pipeline
+  pipeline:
+    <<: *app
+    command: python -m pipeline.daily
+    profiles: [pipeline]
+    volumes:
+      - ./data/models:/app/data/models:ro
+      - raw-data:/app/data/raw
+
+volumes:
+  db-data:
+  raw-data:

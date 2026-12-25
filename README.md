@@ -1,5 +1,7 @@
 # Transit Delay Predictor
 
+[![CI](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml)
+
 <!-- One line: what it predicts, for whom, using which data -->
 
 ## Status
@@ -26,7 +28,29 @@ Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs
 
 **Neither model meets the accuracy target (QA3)**, which is an MAE of 104.5 s or lower, 10% below B1. Model v2 has 112.2 s against 116.1 s for B1 (-3.3%), and model v1 has 113.2 s (-2.4%). On trips without their own history, where B1 uses a fallback, v2 is 9.3% better than B1 and v1 8.1%. Details in [model_v2.md](docs/results/model_v2.md) and [model_v1.md](docs/results/model_v1.md).
 
+## Run it yourself
+
+Needs [Docker](https://docs.docker.com/get-docker/) with Compose, about 5 GB of disk and 4 GB of memory for Docker. PostgreSQL and Python are not needed. See [ADR-0011](docs/adr/0011-docker-and-ci.md).
+
+```bash
+git clone https://github.com/hamtaz/transit_predictor.git
+cd transit_predictor
+sh scripts/get_model.sh             # Windows: powershell -ExecutionPolicy Bypass -File scripts/get_model.ps1
+docker compose up -d db             # creates the tables on the first start
+docker compose run --rm pipeline    # @@PIPE@@
+docker compose up -d api
+```
+
+Then open <http://localhost:8000/docs>. Try `/stops?q=lund torv` first, and use a `quay_id` from the answer in `/departures`.
+
+- **New data:** run the pipeline again, at most once a day. Without it, `/health` turns `stale` after 2 days.
+- **Settings:** `ET_CLIENT_NAME` and `POSTGRES_PASSWORD` can be set in `.env`. Entur asks clients to identify themselves, so set your own `ET_CLIENT_NAME` (`company-application`) if you keep it running. The password only applies when the database is created.
+- **After an update with new files in `db/migrations/`**, apply them to an existing database, for example `docker compose exec db psql -U postgres -d transit_delay -f /db/migrations/0007_stops_and_headsigns.sql`.
+- **Remove everything**, including the data: `docker compose --profile pipeline down -v`.
+
 ## Run it
+
+Without Docker, for development.
 
 <!-- Exact commands from clone to running -->
 
