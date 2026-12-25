@@ -94,6 +94,8 @@ Fields are not merged, because that could combine the aimed time of one row with
 
 ### How the daily import runs
 
+*Changed 2026-12-25:* the import now runs as the first step of `python -m pipeline.daily` ([ADR-0010](0010-api-and-serving.md)). The reasons below still apply.
+
 *Added 2026-12-24.* The Windows Task Scheduler task "Transit Daily Import" runs `python -m importer.backfill --datasource AKT --days 30` every day at 09:00. It uses S4U logon, like the collector task in ADR-0002, and `StartWhenAvailable`, so a run missed while the PC was off starts when it is back on. Output is appended to `data/logs/daily_import.log`. The registration commands are in the [README](../../README.md#operations).
 
 - **Why 09:00:** Entur publishes yesterday's file at about 07:00 local time (06:00 UTC, so 08:00 in summer).

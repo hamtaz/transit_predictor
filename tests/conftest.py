@@ -26,7 +26,9 @@ def conn():
                 *sorted((DB / "migrations").glob("*.sql")),
             ]:
                 conn.execute(script.read_text(encoding="utf-8"))
-            conn.execute("TRUNCATE stop_calls, planned_calls, hist_trip, hist_line")
+            conn.execute(
+                "TRUNCATE stop_calls, planned_calls, hist_trip, hist_line, predictions"
+            )
             yield conn
         finally:
             conn.rollback()

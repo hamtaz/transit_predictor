@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import date, timedelta
 from io import BytesIO
 
@@ -59,16 +60,29 @@ FROM calls GROUP BY line_ref, quay_id, hour, day_type
 BUCKET = """abs(mod(hashtextextended(
     concat_ws('|', service_date, service_journey_id, stop_sequence), 0), 100))"""
 
-CALLS = f"""
-    SELECT service_journey_id, line_ref, quay_id, stop_sequence,
-        {DAY_TYPE} AS day_type, {HOUR} AS hour, {DELAY} AS delay,
+CALL_COLUMNS = f"""service_date, service_journey_id, line_ref, quay_id, stop_sequence,
+        {DAY_TYPE} AS day_type, {HOUR} AS hour,
         {HOUR} * 60 + extract(minute FROM aimed_departure)::int AS minute_of_day,
         extract(isodow FROM service_date)::int - 1 AS weekday,
-        (service_date = ANY(%(holidays)s::date[]))::int AS holiday,
-        {BUCKET} AS bucket
+        (service_date = ANY(%(holidays)s::date[]))::int AS holiday"""
+
+CALLS = f"""
+    SELECT {CALL_COLUMNS}, {DELAY} AS delay, {BUCKET} AS bucket
     FROM stop_calls
     WHERE service_date BETWEEN %(first)s AND %(last)s AND {MEASURED}
         AND {BUCKET} < %(percent)s
+"""
+
+# Without each trip's last stop: nothing departs there, and training has none either.
+PLANNED_CALLS = f"""
+    SELECT {CALL_COLUMNS}, NULL AS delay, NULL AS bucket
+    FROM (
+        SELECT *, max(stop_sequence) OVER (
+            PARTITION BY service_date, service_journey_id) AS last_stop
+        FROM planned_calls
+        WHERE service_date BETWEEN %(first)s AND %(last)s
+    ) p
+    WHERE stop_sequence < last_stop AND aimed_departure IS NOT NULL
 """
 
 HISTORY_JOINS = """
@@ -111,6 +125,17 @@ def build_history(conn, as_of):
     first, last = history_window(as_of)
     conn.execute(WORK_MEM)
     conn.execute(HISTORY, {"as_of": as_of, "first": first, "last": last})
+
+
+@contextmanager
+def temporary_history(conn, as_of):
+    """History as of a date in temporary tables that hide the stored ones."""
+    for table in ("hist_trip", "hist_line"):
+        conn.execute(f"CREATE TEMP TABLE {table} (LIKE {table})")
+    build_history(conn, as_of)
+    conn.execute("ANALYZE pg_temp.hist_trip, pg_temp.hist_line")
+    yield
+    conn.execute("DROP TABLE pg_temp.hist_trip, pg_temp.hist_line")
 
 
 def categories(conn):

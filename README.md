@@ -41,7 +41,7 @@ psql "$DATABASE_URL" -f db/schema.sql
 uv run python -m collector
 ```
 
-The collector is no longer run in production: the [daily import](#daily-import) replaced it on 2026-12-22 (see [ADR-0006](docs/adr/0006-entur-daily-files.md)). The code is kept as a reference implementation.
+The collector is no longer run in production: the [daily import](#daily-pipeline) replaced it on 2026-12-22 (see [ADR-0006](docs/adr/0006-entur-daily-files.md)). The code is kept as a reference implementation.
 
 ### Import Entur daily files
 
@@ -79,6 +79,15 @@ uv run python -m model --rebuild-history
 
 A database created before these tables existed needs `db/migrations/0004_model_history.sql` first.
 
+### Predict the next 7 days
+
+Predicts every planned departure from today to today + 7 with model v2 and replaces those dates in the `predictions` table; see [ADR-0010](docs/adr/0010-api-and-serving.md). The [daily pipeline](#daily-pipeline) runs it after both imports. It needs `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. A database created before the table existed needs `db/migrations/0005_predictions.sql` and `0006_predictions_history_level.sql` first.
+
+```bash
+uv run python -m importer.timetable --days 7
+uv run python -m model.predict --days 7
+```
+
 ### Checks
 
 ```bash
@@ -91,27 +100,36 @@ Database tests are skipped when `TEST_DATABASE_URL` is not set. They apply `db/s
 
 ## Operations
 
-### Daily import
+### Daily pipeline
 
-On the Windows host, the scheduled task "Transit Daily Import" imports the last 30 days at 09:00 every day (see [ADR-0006](docs/adr/0006-entur-daily-files.md#how-the-daily-import-runs)). Register it from the repo root in PowerShell as administrator:
+`python -m pipeline.daily` is the single job to schedule on the main machine. It runs these steps in order and stops at the first failure, with that step's exit code:
+
+1. `importer.backfill --datasource AKT --days 30`: history (see [ADR-0006](docs/adr/0006-entur-daily-files.md#how-the-daily-import-runs))
+2. `importer.timetable --days 7`: planned timetable (see [ADR-0007](docs/adr/0007-planned-timetable-gtfs.md))
+3. `model.predict --days 7`: predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md))
+
+The machine needs the migrations in `db/migrations/`, and `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. When a step fails, the old predictions stay in place.
+
+On the Windows host, schedule it at 09:00 every day as the task "Transit Daily Pipeline". Register it from the repo root in PowerShell as administrator. The first line removes the old import-only task, which the pipeline replaces:
 
 ```powershell
+Unregister-ScheduledTask -TaskName "Transit Daily Import" -Confirm:$false -ErrorAction SilentlyContinue
 $repo = (Get-Location).Path
 New-Item -ItemType Directory -Force "$repo\data\logs" | Out-Null
-$command = "`"$repo\.venv\Scripts\python.exe`" -m importer.backfill --datasource AKT --days 30 >> `"$repo\data\logs\daily_import.log`" 2>&1"
+$command = "`"$repo\.venv\Scripts\python.exe`" -m pipeline.daily >> `"$repo\data\logs\daily_pipeline.log`" 2>&1"
 $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$command`"" -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Daily -At 09:00
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName "Transit Daily Import" -Action $action -Trigger $trigger -Principal $principal -Settings $settings
+Register-ScheduledTask -TaskName "Transit Daily Pipeline" -Action $action -Trigger $trigger -Principal $principal -Settings $settings
 ```
 
-Run it once and check the result (`LastTaskResult` is 0 on success, 1 if any file failed):
+Run it once and check the result (`LastTaskResult` is 0 on success):
 
 ```powershell
-Start-ScheduledTask -TaskName "Transit Daily Import"
-Get-ScheduledTaskInfo -TaskName "Transit Daily Import"
-Get-Content data\logs\daily_import.log -Tail 5
+Start-ScheduledTask -TaskName "Transit Daily Pipeline"
+Get-ScheduledTaskInfo -TaskName "Transit Daily Pipeline"
+Get-Content data\logs\daily_pipeline.log -Tail 15
 ```
 
 ## Docs

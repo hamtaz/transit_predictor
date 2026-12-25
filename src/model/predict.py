@@ -1,0 +1,116 @@
+"""Predict delays for the planned departures of today and the next days."""
+
+import argparse
+import json
+import logging
+import os
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import lightgbm as lgb
+import numpy as np
+import psycopg
+from dotenv import load_dotenv
+
+from importer.timetable import OSLO, window
+from model.features import PLANNED_CALLS, temporary_history
+from model.tune import KEYS, load_frame
+
+VERSION = "v2"
+
+log = logging.getLogger("model.predict")
+
+
+def predict(conn, model, known, days, version=VERSION):
+    """Replace the predictions for the given days, all or nothing; return rows per day."""
+    with conn.transaction():
+        with temporary_history(conn, days[0]):
+            rows = load_frame(conn, days[0], days[0], days[-1], known, PLANNED_CALLS)
+        if rows.empty:
+            raise ValueError(f"no planned departures for {days[0]}..{days[-1]}")
+        skipped = conn.execute(
+            "SELECT count(DISTINCT (service_date, service_journey_id))"
+            " FROM planned_calls WHERE service_date = ANY(%s)",
+            (days,),
+        ).fetchone()[0]
+        log.info("skipped rows=%d (the last stop of each trip)", skipped)
+        delays = model.predict(rows[model.feature_name()])
+        levels = np.select(
+            [rows["trip_median"].notna(), rows["line_median"].notna()], [1, 2], 3
+        ).tolist()
+        conn.execute(
+            "CREATE TEMP TABLE scored (service_date date, service_journey_id text,"
+            " stop_sequence integer, delay integer, history_level smallint)"
+        )
+        with conn.cursor().copy("COPY scored FROM STDIN") as copy:
+            for *key, sequence, delay, level in zip(
+                *(rows[k] for k in KEYS),
+                rows["stop_sequence"],
+                delays,
+                levels,
+                strict=True,
+            ):
+                copy.write_row((*key, int(sequence), round(delay), level))
+        conn.execute("DELETE FROM predictions WHERE service_date = ANY(%s)", (days,))
+        conn.execute(
+            """
+            INSERT INTO predictions (service_date, service_journey_id, stop_sequence,
+                quay_id, line_ref, aimed_departure, predicted_delay_s,
+                predicted_departure, model_version, history_level)
+            SELECT service_date, service_journey_id, stop_sequence,
+                quay_id, line_ref, aimed_departure, delay,
+                aimed_departure + delay * interval '1 second', %s, history_level
+            FROM planned_calls
+            JOIN scored USING (service_date, service_journey_id, stop_sequence)
+            """,
+            (version,),
+        )
+        conn.execute("DROP TABLE scored")
+        return dict(
+            conn.execute(
+                "SELECT service_date, count(*) FROM predictions"
+                " WHERE service_date = ANY(%s) GROUP BY service_date",
+                (days,),
+            ).fetchall()
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="model.predict")
+    parser.add_argument("--days", type=int, default=7, help="days ahead of today")
+    args = parser.parse_args()
+    if args.days < 0:
+        parser.error("--days must not be negative")
+    load_dotenv()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    started = time.perf_counter()
+    days = window(datetime.now(OSLO).date(), args.days)
+    model_dir = Path(os.environ.get("MODEL_DIR", "data/models"))
+    model = lgb.Booster(model_file=model_dir / f"model_{VERSION}.txt")
+    known = json.loads(
+        (model_dir / f"model_{VERSION}_categories.json").read_text(encoding="utf-8")
+    )
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+        latest = conn.execute(
+            "SELECT max(service_date) FROM stop_calls WHERE service_date < %s",
+            (days[0],),
+        ).fetchone()[0]
+        if latest != days[0] - timedelta(days=1):
+            log.warning(
+                "history is not up to date: the last imported day is %s", latest
+            )
+        counts = predict(conn, model, known, days)
+    for day in days:
+        if day not in counts:
+            log.warning("no planned departures for %s", day)
+        log.info("service_date=%s rows=%d", day, counts.get(day, 0))
+    log.info(
+        "total rows=%d seconds=%.0f",
+        sum(counts.values()),
+        time.perf_counter() - started,
+    )
+
+
+if __name__ == "__main__":
+    main()

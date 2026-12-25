@@ -44,9 +44,11 @@ WEEKDAY = ["weekday_median", "weekday_count"]
 TREND = ["trend"]
 COLUMNS = ["delay", "bucket", *FEATURES, *WEEKDAY, *TREND]
 
+KEYS = ["service_date", "service_journey_id"]
+
 ROWS = f"""
 COPY (
-    WITH calls AS ({CALLS}),
+    WITH calls AS ({{calls}}),
     past AS MATERIALIZED (
         SELECT service_date, service_journey_id, quay_id, {DAY_TYPE} AS day_type,
             extract(isodow FROM service_date)::int - 1 AS weekday, {DELAY} AS delay
@@ -65,7 +67,7 @@ COPY (
         FROM past WHERE service_date >= %(trend_first)s
         GROUP BY service_journey_id, quay_id, day_type
     )
-    SELECT delay, bucket, {", ".join(FEATURES)}, weekday_median, weekday_count,
+    SELECT {", ".join(KEYS)}, delay, bucket, {", ".join(FEATURES)}, weekday_median, weekday_count,
         recent_median - trip_median AS trend
     FROM calls {HISTORY_JOINS}
     LEFT JOIN by_weekday USING (service_journey_id, quay_id, weekday)
@@ -80,8 +82,8 @@ def check_disk():
         raise SystemExit(f"stopped: only {free:.1f} GB free")
 
 
-def load_array(conn, as_of, first, last, known):
-    """Measured departures, with history as of as_of, as a float32 array of COLUMNS."""
+def load_frame(conn, as_of, first, last, known, calls=CALLS):
+    """KEYS and COLUMNS for each call, with history as of as_of."""
     if first < as_of:
         raise ValueError("history must end before the first row")
     history_first, history_last = history_window(as_of)
@@ -96,17 +98,24 @@ def load_array(conn, as_of, first, last, known):
         "holidays": HOLIDAYS,
     }
     conn.execute(WORK_MEM)
-    with conn.cursor() as cur, cur.copy(ROWS, params) as copy:
+    with conn.cursor() as cur, cur.copy(ROWS.format(calls=calls), params) as copy:
         data = BytesIO(b"".join(copy))
     rows = pd.read_csv(
         data,
-        dtype=dict.fromkeys(COLUMNS, "float32") | dict.fromkeys(CATEGORICAL, "str"),
+        dtype=dict.fromkeys(COLUMNS, "float32")
+        | dict.fromkeys(CATEGORICAL + KEYS, "str"),
         keep_default_na=False,
         na_values=[""],
     )
     for c in CATEGORICAL:
         codes = pd.Index(known[c]).get_indexer(rows[c])
         rows[c] = np.where(codes < 0, np.nan, codes)
+    return rows
+
+
+def load_array(conn, as_of, first, last, known):
+    """Measured departures, with history as of as_of, as a float32 array of COLUMNS."""
+    rows = load_frame(conn, as_of, first, last, known)
     return rows[COLUMNS].to_numpy("float32")
 
 
