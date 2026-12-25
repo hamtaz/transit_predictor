@@ -20,10 +20,11 @@ See [docs/02-architecture.md](docs/02-architecture.md) for details.
 | B1 (median) | 116.1 |
 | B1-mean | 117.1 |
 | Model v1 (LightGBM) | 113.2 |
+| Model v2 (LightGBM) | 112.2 |
 
 Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs/results/baselines.md](docs/results/baselines.md).
 
-**Model v1 does not meet the accuracy target (QA3).** Its MAE is 113.2 s against 116.1 s for B1 (-2.4%); the target is 104.5 s or lower, 10% below B1. On trips without their own history, where B1 uses a fallback, it is 8.1% better than B1. Details in [docs/results/model_v1.md](docs/results/model_v1.md).
+**Neither model meets the accuracy target (QA3)**, which is an MAE of 104.5 s or lower, 10% below B1. Model v2 has 112.2 s against 116.1 s for B1 (-3.3%), and model v1 has 113.2 s (-2.4%). On trips without their own history, where B1 uses a fallback, v2 is 9.3% better than B1 and v1 8.1%. Details in [model_v2.md](docs/results/model_v2.md) and [model_v1.md](docs/results/model_v1.md).
 
 ## Run it
 
@@ -62,13 +63,15 @@ uv run python -m importer.backfill --datasource AKT --from 2025-12-01 --dry-run
 
 ### Train and evaluate the model
 
-Trains on the imported history, writes [docs/results/model_v1.md](docs/results/model_v1.md) and saves the model to `MODEL_DIR` (default `data/models`); see [ADR-0009](docs/adr/0009-delay-model.md). The first run also builds the history tables `hist_trip` and `hist_line`; later runs reuse them. Don't run it twice at the same time.
+Trains model v2 on the imported history, writes [docs/results/model_v2.md](docs/results/model_v2.md) and saves the model to `MODEL_DIR` (default `data/models`); see [ADR-0009](docs/adr/0009-delay-model.md). The first run also builds the history tables `hist_trip` and `hist_line`; later runs reuse them. Don't run it twice at the same time.
+
+Training takes about 40 minutes. The first run also caches the training rows in `data/tuning` (about 2 GB), which takes about 20 minutes more. The cache can be deleted afterwards. Add `--v1` to train model v1 instead.
 
 ```bash
 uv run python -m model
 ```
 
-The daily import can change rows up to 30 days old, but stored history is not updated. Add `--rebuild-history` to compute both tables again from `stop_calls` before training:
+The daily import can change rows up to 30 days old, but stored history is not updated. Add `--rebuild-history` to clear the row cache and compute both tables again from `stop_calls` before training:
 
 ```bash
 uv run python -m model --rebuild-history

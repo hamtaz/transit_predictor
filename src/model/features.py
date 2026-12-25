@@ -55,26 +55,33 @@ SELECT %(as_of)s, line_ref, quay_id, hour, day_type,
 FROM calls GROUP BY line_ref, quay_id, hour, day_type
 """
 
-ROWS = f"""
-COPY (
-    WITH calls AS (
-        SELECT service_journey_id, line_ref, quay_id, stop_sequence,
-            {DAY_TYPE} AS day_type, {HOUR} AS hour, {DELAY} AS delay,
-            {HOUR} * 60 + extract(minute FROM aimed_departure)::int AS minute_of_day,
-            extract(isodow FROM service_date)::int - 1 AS weekday,
-            (service_date = ANY(%(holidays)s::date[]))::int AS holiday
-        FROM stop_calls
-        WHERE service_date BETWEEN %(first)s AND %(last)s AND {MEASURED}
-            AND abs(mod(hashtextextended(
-                concat_ws('|', service_date, service_journey_id, stop_sequence), 0
-            ), 100)) < %(percent)s
-    )
-    SELECT delay, {", ".join(FEATURES)}
-    FROM calls
+# Stable 0-99 number per call, so that a sample is repeatable.
+BUCKET = """abs(mod(hashtextextended(
+    concat_ws('|', service_date, service_journey_id, stop_sequence), 0), 100))"""
+
+CALLS = f"""
+    SELECT service_journey_id, line_ref, quay_id, stop_sequence,
+        {DAY_TYPE} AS day_type, {HOUR} AS hour, {DELAY} AS delay,
+        {HOUR} * 60 + extract(minute FROM aimed_departure)::int AS minute_of_day,
+        extract(isodow FROM service_date)::int - 1 AS weekday,
+        (service_date = ANY(%(holidays)s::date[]))::int AS holiday,
+        {BUCKET} AS bucket
+    FROM stop_calls
+    WHERE service_date BETWEEN %(first)s AND %(last)s AND {MEASURED}
+        AND {BUCKET} < %(percent)s
+"""
+
+HISTORY_JOINS = """
     LEFT JOIN (SELECT * FROM hist_trip WHERE as_of = %(as_of)s) t
         USING (service_journey_id, quay_id, day_type)
     LEFT JOIN (SELECT * FROM hist_line WHERE as_of = %(as_of)s) l
         USING (line_ref, quay_id, hour, day_type)
+"""
+
+ROWS = f"""
+COPY (
+    WITH calls AS ({CALLS})
+    SELECT delay, {", ".join(FEATURES)} FROM calls {HISTORY_JOINS}
 ) TO STDOUT (FORMAT csv, HEADER)
 """
 
