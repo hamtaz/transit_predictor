@@ -37,7 +37,7 @@ git clone https://github.com/hamtaz/transit_predictor.git
 cd transit_predictor
 sh scripts/get_model.sh             # Windows: powershell -ExecutionPolicy Bypass -File scripts/get_model.ps1
 docker compose up -d db             # creates the tables on the first start
-docker compose run --rm pipeline    # @@PIPE@@
+docker compose run --rm pipeline    # builds the image, imports 30 days and predicts: about 13 minutes
 docker compose up -d api
 ```
 
