@@ -18,4 +18,4 @@ RUN uv sync --locked --no-dev
 RUN useradd --create-home app && mkdir -p data/raw data/models && chown -R app:app data
 USER app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

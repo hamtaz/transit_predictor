@@ -119,7 +119,7 @@ uv run python -m model.predict --days 7
 Read-only API on top of the predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md#endpoints)), and the page that uses it at <http://127.0.0.1:8000> (see [ADR-0012](docs/adr/0012-frontend.md), [ADR-0013](docs/adr/0013-trip-planner-and-arrivals.md) and [ADR-0014](docs/adr/0014-map.md)). The API docs are at <http://127.0.0.1:8000/docs>. An older database needs the migrations in `db/migrations/` from `0007` on first, and then one run of the [daily pipeline](#daily-pipeline).
 
 ```bash
-uv run uvicorn api.main:app --reload
+uv run uvicorn api.main:app --reload --no-access-log
 ```
 
 With the API running, measure QA4 (p95 below 500 ms) on the 20 busiest stops:
