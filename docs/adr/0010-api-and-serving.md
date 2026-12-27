@@ -28,10 +28,10 @@ FR5 and FR6 need predictions for departures up to 7 days ahead, and QA4 requires
 
 FastAPI (A) with daily batch predictions (A).
 
-1. `python -m model.predict --days 7` predicts the planned departures from today to today + 7, both included, with model v2. `python -m pipeline.daily` runs once a day: the history import, the timetable import and then the prediction, stopping at the first failure.
+1. `python -m model.predict --days 7` predicts the planned departures from today to today + 7, both included, with model v2. `python -m pipeline.daily` runs once a day: the history import, the timetable import, the prediction and a cleanup. *Changed 2026-12-27:* a failed step is logged and the next ones still run, and the exit code is 1 if any step failed. Before, the first failure stopped the job, so one rejected history file could block predictions for the 30 days it stays in the import window.
 2. **History** is computed as of today: the 28 days ending yesterday. The SQL is the same as in training. It runs on temporary tables, so the stored training history (`hist_trip`, `hist_line`) does not change.
 3. **Storage:** predictions are written to a new table, `predictions` (`db/migrations/0005_predictions.sql` and `0006_predictions_history_level.sql`), with one row per service date, trip and stop. `history_level` shows what each prediction is based on: 1 = own trip history from at least 3 different days, 2 = less than that, or line history only, 3 = none.
-4. **Replace, not update:** the rows for the predicted dates are deleted and written again in one transaction. Trips removed from the timetable disappear, readers never see a half-written day, and a failed run leaves the old predictions in place.
+4. **Replace, not update:** the rows for the predicted dates are deleted and written again in one transaction. Trips removed from the timetable disappear, readers never see a half-written day, and a failed run leaves the old predictions in place. The cleanup deletes rows older than 30 days from `planned_calls`, `predictions` and `last_stop_predictions`, which otherwise grow by about 50 MB a day. `stop_calls` is never cleaned up.
 5. **Last stops are skipped:** nothing departs from the last stop of a trip, and Entur has no actual departure there, so the model was not trained on such calls.
 6. The API only reads from the database, over connections that PostgreSQL sets to read-only. It does not load the model.
 7. **Names and signs** come from the same GTFS file as the timetable ([ADR-0007](0007-planned-timetable-gtfs.md)): a `stops` table, and `trip_headsign`, `stop_headsign` and `line_number` in `planned_calls` (`db/migrations/0007_stops_and_headsigns.sql`). The public line number differs from the line ID for 63 of 209 lines (`AKT:Line:1001` is M1), and 38% of the stop times have a sign text that differs from the trip's.
@@ -57,6 +57,6 @@ Measured 2026-12-25 with `python -m api.benchmark`: **p95 266 ms, p50 157 ms**, 
   - If the last day in `stop_calls` is not yesterday, the job logs a warning and uses the history it has.
   - The feature SQL must work for both `stop_calls` and `planned_calls`. A test checks that both give the same features.
   - FR6 needs an arrival time at the destination, which can be the last stop of a trip. Solved in [ADR-0013](0013-trip-planner-and-arrivals.md).
-  - If one history file fails to import, the pipeline stops and there are no new predictions that day.
+  - If an import fails, predictions are made from older history or an older timetable. Only the log and the exit code show it, until `/health` turns `stale`.
 - **If latency grows:** add connection pooling. The index on `predictions (quay_id, service_date)` was added with [ADR-0013](0013-trip-planner-and-arrivals.md), after the QA4 measurement above.
 - **Revisit if:** predictions are needed within Entur's real-time window, or history is imported more often than once a day.

@@ -142,13 +142,16 @@ Database tests are skipped when `TEST_DATABASE_URL` is not set. They apply `db/s
 
 ### Daily pipeline
 
-`python -m pipeline.daily` is the single job to schedule on the main machine. It runs these steps in order and stops at the first failure, with that step's exit code:
+`python -m pipeline.daily` is the single job to schedule on the main machine. It runs these steps in order:
 
 1. `importer.backfill --datasource AKT --days 30`: history (see [ADR-0006](docs/adr/0006-entur-daily-files.md#how-the-daily-import-runs))
 2. `importer.timetable --days 7`: planned timetable (see [ADR-0007](docs/adr/0007-planned-timetable-gtfs.md))
 3. `model.predict --days 7`: predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md))
+4. `pipeline.cleanup`: deletes timetable and prediction rows older than 30 days; the history in `stop_calls` is kept
 
-The machine needs the migrations in `db/migrations/`, and `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. When a step fails, the old predictions stay in place.
+A failed step is logged and the next ones still run. The exit code is 1 if any step failed.
+
+The machine needs the migrations in `db/migrations/`, and `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. When the prediction step fails, the old predictions stay in place.
 
 On the Windows host, schedule it at 09:00 every day as the task "Transit Daily Pipeline". Register it from the repo root in PowerShell as administrator. The first line removes the old import-only task, which the pipeline replaces:
 
