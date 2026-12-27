@@ -92,4 +92,5 @@ CREATE TABLE IF NOT EXISTS last_stop_predictions (
 );
 
 CREATE INDEX IF NOT EXISTS predictions_quay ON predictions (quay_id, service_date);
+CREATE INDEX IF NOT EXISTS predictions_created_at ON predictions (created_at);
 CREATE INDEX IF NOT EXISTS planned_calls_quay ON planned_calls (quay_id, service_date);
