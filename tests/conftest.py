@@ -29,7 +29,7 @@ def conn():
                 conn.execute(script.read_text(encoding="utf-8"))
             conn.execute(
                 "TRUNCATE stop_calls, planned_calls, hist_trip, hist_line, predictions,"
-                " stops"
+                " stops, last_stop_predictions"
             )
             yield conn
         finally:

@@ -8,6 +8,7 @@ from importer import timetable
 from importer.timetable import (
     download,
     import_timetable,
+    municipalities,
     service_dates,
     to_timestamp,
     window,
@@ -16,14 +17,15 @@ from importer.timetable import (
 DAY = date(2026, 12, 28)  # a Monday
 FEED = {
     "routes.txt": "route_id,route_short_name\nAKT:Line:1,M1\nAKT:Line:2,2\n",
-    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
-    "Q1,Lund torv,58.1,8.0,,S1\nQ2,UiA,58.2,8.1,,\nS1,Lund torv,58.1,8.0,1,\n",
+    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,"
+    "platform_code\n"
+    "Q1,Lund torv,58.1,8.0,,S1,A\nQ2,UiA,58.2,8.1,,,\nS1,Lund torv,58.1,8.0,1,,\n",
     "trips.txt": "route_id,trip_id,service_id,direction_id,trip_headsign\n"
     "AKT:Line:1,T1,S1,0,UiA\nAKT:Line:2,T2,S2,,\n",
     "stop_times.txt": "trip_id,stop_id,arrival_time,departure_time,stop_sequence,"
-    "stop_headsign\n"
-    "T1,Q1,23:50:00,23:50:00,1,\nT1,Q2,25:10:00,25:11:00,2,UiA via Lund\n"
-    "T2,Q1,08:00:00,08:00:00,1,\n",
+    "stop_headsign,pickup_type,drop_off_type\n"
+    "T1,Q1,23:50:00,23:50:00,1,,,1\nT1,Q2,25:10:00,25:11:00,2,UiA via Lund,1,\n"
+    "T2,Q1,08:00:00,08:00:00,1,,,\n",
     "calendar_dates.txt": "service_id,date,exception_type\n"
     "S1,20261228,1\nS1,20261229,1\nS2,20261229,1\nS1,20270105,1\n",
 }
@@ -101,8 +103,10 @@ def test_import_and_rerun_give_the_same_table(conn, feed):
         "UiA",
         "UiA via Lund",
         "M1",
+        False,
+        True,
     )
-    assert before[0][-3:] == ("UiA", None, "M1")
+    assert before[0][-5:] == ("UiA", None, "M1", True, False)
     import_timetable(conn, feed(), window(DAY, 7))
     assert table(conn) == before
 
@@ -143,12 +147,35 @@ def test_download_happens_once_per_day(monkeypatch, tmp_path):
     assert calls == [timetable.URL]
 
 
-def test_stops_are_replaced_and_hold_only_quays(conn, feed):
+def test_municipalities(tmp_path):
+    path = tmp_path / "register.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(
+            "stops.xml",
+            """<PublicationDelivery xmlns="http://www.netex.org.uk/netex">
+            <TopographicPlace id="T1"><Descriptor><Name>Grimstad</Name></Descriptor>
+            </TopographicPlace>
+            <StopPlace id="S1"><Name>UiA</Name><TopographicPlaceRef ref="T1"/></StopPlace>
+            <StopPlace id="S2"><Name>No ref</Name></StopPlace>
+            <StopPlace id="S3"><Name>Unknown</Name><TopographicPlaceRef ref="T9"/>
+            </StopPlace></PublicationDelivery>""",
+        )
+    assert municipalities(path) == {"S1": "Grimstad"}
+
+
+def test_municipalities_are_kept_when_the_register_is_missing(conn, feed):
+    import_timetable(conn, feed(), window(DAY, 1), {"S1": "Kristiansand"})
     import_timetable(conn, feed(), window(DAY, 1))
+    query = "SELECT municipality FROM stops WHERE quay_id = 'Q1'"
+    assert conn.execute(query).fetchone()[0] == "Kristiansand"
+
+
+def test_stops_are_replaced_and_hold_only_quays(conn, feed):
+    import_timetable(conn, feed(), window(DAY, 1), {"S1": "Kristiansand"})
     stops = "SELECT * FROM stops ORDER BY quay_id"
     assert conn.execute(stops).fetchall() == [
-        ("Q1", "Lund torv", "S1", 58.1, 8.0),
-        ("Q2", "UiA", None, 58.2, 8.1),
+        ("Q1", "Lund torv", "S1", 58.1, 8.0, "A", "Kristiansand"),
+        ("Q2", "UiA", None, 58.2, 8.1, None, None),
     ]
     trimmed = "\n".join(FEED["stops.txt"].splitlines()[:2])
     import_timetable(conn, feed(**{"stops.txt": trimmed}), window(DAY, 1))

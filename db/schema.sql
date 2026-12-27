@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS planned_calls (
     trip_headsign       text,
     stop_headsign       text, -- replaces trip_headsign at this stop when set
     line_number         text, -- shown to passengers, e.g. M1 for AKT:Line:1001
+    boarding            boolean, -- false: passengers can't get on here
+    alighting           boolean, -- false: passengers can't get off here
     PRIMARY KEY (service_date, service_journey_id, stop_sequence)
 );
 
@@ -74,5 +76,20 @@ CREATE TABLE IF NOT EXISTS stops (
     stop_name       text              NOT NULL,
     parent_station  text,
     lat             double precision,
-    lon             double precision
+    lon             double precision,
+    platform_code   text, -- A, B, C; most stops have none
+    municipality    text -- from the stop register, NULL outside Agder
 );
+
+-- Predicted arrival at the last stop of each trip, which predictions leaves out.
+CREATE TABLE IF NOT EXISTS last_stop_predictions (
+    service_date         date        NOT NULL,
+    service_journey_id   text        NOT NULL,
+    stop_sequence        integer     NOT NULL,
+    predicted_delay_s    integer     NOT NULL,
+    history_level        smallint,
+    PRIMARY KEY (service_date, service_journey_id, stop_sequence)
+);
+
+CREATE INDEX IF NOT EXISTS predictions_quay ON predictions (quay_id, service_date);
+CREATE INDEX IF NOT EXISTS planned_calls_quay ON planned_calls (quay_id, service_date);

@@ -56,7 +56,7 @@ Measured 2026-12-25 with `python -m api.benchmark`: **p95 266 ms, p50 157 ms**, 
 - **Harder:**
   - If the last day in `stop_calls` is not yesterday, the job logs a warning and uses the history it has.
   - The feature SQL must work for both `stop_calls` and `planned_calls`. A test checks that both give the same features.
-  - FR6 needs an arrival time at the destination, which can be the last stop of a trip. That needs its own solution.
+  - FR6 needs an arrival time at the destination, which can be the last stop of a trip. Solved in [ADR-0013](0013-trip-planner-and-arrivals.md).
   - If one history file fails to import, the pipeline stops and there are no new predictions that day.
-- **If latency grows:** add an index on `predictions (quay_id, service_date)` and connection pooling. Neither is needed now.
+- **If latency grows:** add connection pooling. The index on `predictions (quay_id, service_date)` was added with [ADR-0013](0013-trip-planner-and-arrivals.md), after the QA4 measurement above.
 - **Revisit if:** predictions are needed within Entur's real-time window, or history is imported more often than once a day.

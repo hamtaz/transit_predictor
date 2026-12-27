@@ -164,7 +164,7 @@ def test_the_last_stop_is_skipped_and_counted(conn, plan, caplog):
         "SELECT service_journey_id, stop_sequence FROM predictions ORDER BY 1, 2"
     ).fetchall()
     assert rows == [("T1", 1), ("T1", 2), ("T2", 1)]
-    assert "skipped rows=2 " in caplog.text
+    assert "last stops=2 " in caplog.text
 
 
 def test_the_last_stop_is_found_per_day_and_without_a_departure_time(conn, plan):
@@ -191,3 +191,45 @@ def test_history_level(conn, plan, ran):
         "SELECT service_journey_id, history_level FROM predictions"
         " ORDER BY service_date, service_journey_id"
     ).fetchall() == [("T0", 2), ("T1", 1), ("T2", 2), ("T3", 3), ("T1", 3)]
+
+
+def test_the_last_stop_gets_the_usual_change_on_the_final_stretch(conn, plan, ran):
+    def finish(day, arrival, trip="T1", **changes):
+        aimed = datetime.combine(day, time(8), UTC)
+        actual = aimed + timedelta(seconds=arrival)
+        row = {
+            "aimed_departure": None,
+            "aimed_arrival": aimed,
+            "actual_arrival": actual,
+        }
+        plan(day, trip, table="stop_calls", sequence=2, quay_id="Q9", **row | changes)
+
+    for days, before, arrival in ((3, 100, 10), (4, 100, 20), (5, 100, 60)):
+        ran(TODAY - timedelta(days), before)
+        finish(TODAY - timedelta(days), arrival)
+    ran(TODAY - timedelta(6), 100)
+    finish(TODAY - timedelta(6), 5000, estimated=True)
+    ran(TODAY, 100)
+    finish(TODAY, 5000)  # today is not history
+    plan(TODAY)
+    plan(TODAY, trip="T2", line_ref="L2")  # its last stop has line L1 too
+    conn.execute(
+        "UPDATE planned_calls SET line_ref = 'L2' WHERE service_journey_id = 'T2'"
+    )
+    predict(conn, TripMedian(), KNOWN, DAYS)
+    rows = conn.execute(
+        "SELECT service_journey_id, stop_sequence, predicted_delay_s"
+        " FROM last_stop_predictions ORDER BY 1"
+    ).fetchall()
+    # T1: 100 - 80 (median change). T2: 30 without history for its line.
+    assert rows == [("T1", 99, 20), ("T2", 99, 30)]
+
+
+def test_last_stops_are_replaced(conn, plan):
+    plan(TODAY)
+    plan(TODAY, trip="removed")
+    predict(conn, TripMedian(), KNOWN, DAYS)
+    conn.execute("DELETE FROM planned_calls WHERE service_journey_id = 'removed'")
+    predict(conn, TripMedian(), KNOWN, DAYS)
+    count = "SELECT count(*) FROM last_stop_predictions"
+    assert conn.execute(count).fetchone()[0] == 1

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agder bus delays</title>
+  <meta name="description" content="Predicted delays for AKT buses in Agder, up to 7 days ahead.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/leaflet/leaflet.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Agder bus delays</h1>
+  </header>
+  <main>
+    <p id="stale" class="banner" role="alert" hidden></p>
+    <noscript><p class="banner">This page needs JavaScript.</p></noscript>
+
+    <fieldset>
+      <legend>What do you want to find?</legend>
+      <label><input type="radio" name="mode" value="trip" checked> Trip planner</label>
+      <label><input type="radio" name="mode" value="stop"> Single stop</label>
+    </fieldset>
+
+    <form id="search" novalidate>
+      <div class="field" data-mode="trip">
+        <label for="from">From</label>
+        <div class="with-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 4.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z"/></svg>
+          <input id="from" type="search" autocomplete="off" aria-describedby="from-status">
+        </div>
+        <button id="locate" class="locate" type="button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M11 1h2v3.1a8 8 0 0 1 6.9 6.9H23v2h-3.1a8 8 0 0 1-6.9 6.9V23h-2v-3.1A8 8 0 0 1 4.1 13H1v-2h3.1A8 8 0 0 1 11 4.1Zm1 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          Use your location
+        </button>
+        <p id="from-status" class="status" role="status"></p>
+        <ul id="from-stops" aria-label="Stops to travel from"></ul>
+      </div>
+      <button id="swap" class="swap" type="button" data-mode="trip" aria-label="Swap from and to" title="Swap from and to">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3l5 5-5 5V9.2H4V6.8h12ZM8 11l-5 5 5 5v-3.8h12v-2.4H8Z"/></svg>
+      </button>
+      <div class="field" data-mode="trip">
+        <label for="to">To</label>
+        <div class="with-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h2v1.5h12.5L16.5 8.5l3 5H7V22H5Z"/></svg>
+          <input id="to" type="search" autocomplete="off" aria-describedby="to-status">
+        </div>
+        <p id="to-status" class="status" role="status"></p>
+        <ul id="to-stops" aria-label="Stops to travel to"></ul>
+      </div>
+      <div class="field" data-mode="stop" hidden>
+        <label for="stop">Stop</label>
+        <input id="stop" type="search" autocomplete="off" aria-describedby="stop-status">
+        <p id="stop-status" class="status" role="status"></p>
+        <ul id="stop-stops" aria-label="Matching stops"></ul>
+      </div>
+      <div class="field">
+        <label for="date">Date</label>
+        <input id="date" type="date" required>
+      </div>
+      <div class="field">
+        <label for="hour">After</label>
+        <div class="clock">
+          <select id="hour" aria-label="After, hour"></select>
+          <span aria-hidden="true">:</span>
+          <select id="minute" aria-label="After, minute"></select>
+        </div>
+      </div>
+      <button type="submit">Show buses</button>
+    </form>
+
+    <section id="pitch" class="pitch" aria-labelledby="pitch-title">
+      <h2 id="pitch-title">On a tight schedule? Plan for the delay, not just the timetable.</h2>
+      <p>The timetable tells you when the bus should come. We tell you when it probably will. Our predictions are built on 26 million real AKT departures, so you can check up to 7 days ahead how late, or early, your bus is likely to be.</p>
+      <p>Pick your stops and see the expected delay where you get on and where you get off. Then choose the bus that gets you to the lecture, the shift or the train on time.</p>
+    </section>
+
+    <section id="results" aria-labelledby="results-title" hidden>
+      <h2 id="results-title" tabindex="-1"></h2>
+      <p id="results-status" class="status" role="status"></p>
+      <div class="columns">
+        <div id="lists"></div>
+        <div id="map-panel" hidden>
+          <div id="map" role="region" aria-label="Map of the stops"></div>
+          <p id="map-status" class="status" role="status"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <p id="updated"></p>
+    <p>The small text under each bus shows what its prediction is based on.</p>
+    <p>Map images come from Kartverket, the Norwegian Mapping Authority.</p>
+    <p>Predictions, not live times. Check AKT or Entur for live times shortly before you leave. <a href="docs">API</a></p>
+  </footer>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml)
 
+![Trip planner with a change of bus, predicted times and a map, from Universitetet in Grimstad to Idda](docs/img/frontend.png)
+
 <!-- One line: what it predicts, for whom, using which data -->
 
 ## Status
@@ -41,11 +43,11 @@ docker compose run --rm pipeline    # builds the image, imports 30 days and pred
 docker compose up -d api
 ```
 
-Then open <http://localhost:8000/docs>. Try `/stops?q=lund torv` first, and use a `quay_id` from the answer in `/departures`.
+Then open <http://localhost:8000> and plan a trip, for example from "Grimstad Odden" to "Lund torv". The API docs are at <http://localhost:8000/docs>.
 
 - **New data:** run the pipeline again, at most once a day. Without it, `/health` turns `stale` after 2 days.
 - **Settings:** `ET_CLIENT_NAME` and `POSTGRES_PASSWORD` can be set in `.env`. Entur asks clients to identify themselves, so set your own `ET_CLIENT_NAME` (`company-application`) if you keep it running. The password only applies when the database is created.
-- **After an update with new files in `db/migrations/`**, apply them to an existing database, for example `docker compose exec db psql -U postgres -d transit_delay -f /db/migrations/0007_stops_and_headsigns.sql`.
+- **After an update with new files in `db/migrations/`**, apply them to an existing database, for example `docker compose exec db psql -U postgres -d transit_delay -f /db/migrations/0009_stop_municipality.sql`.
 - **Remove everything**, including the data: `docker compose --profile pipeline down -v`.
 
 ## Run it
@@ -112,9 +114,9 @@ uv run python -m importer.timetable --days 7
 uv run python -m model.predict --days 7
 ```
 
-### Run the API
+### Run the API and the page
 
-Read-only API on top of the predictions; see [ADR-0010](docs/adr/0010-api-and-serving.md#endpoints). The docs are at <http://127.0.0.1:8000/docs>. A database created before the stop names existed needs `db/migrations/0007_stops_and_headsigns.sql` first, and then one run of the [daily pipeline](#daily-pipeline).
+Read-only API on top of the predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md#endpoints)), and the page that uses it at <http://127.0.0.1:8000> (see [ADR-0012](docs/adr/0012-frontend.md), [ADR-0013](docs/adr/0013-trip-planner-and-arrivals.md) and [ADR-0014](docs/adr/0014-map.md)). The API docs are at <http://127.0.0.1:8000/docs>. An older database needs the migrations in `db/migrations/` from `0007` on first, and then one run of the [daily pipeline](#daily-pipeline).
 
 ```bash
 uv run uvicorn api.main:app --reload

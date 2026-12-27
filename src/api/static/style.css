@@ -1,0 +1,299 @@
+/* Modelled on road signs: inset border and road lettering, in navy, steel and teal. */
+@font-face {
+  font-family: Overpass;
+  src: url("fonts/overpass.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  /* The palette; everything else is a tint of these, except red for late buses */
+  --navy: #131b2b;
+  --steel: #2f4a63;
+  --teal: #5b91a3;
+
+  --sign: var(--steel);
+  --on-sign: #ffffff;
+  --page: light-dark(#eef3f5, var(--navy));
+  --surface: light-dark(#ffffff, #1d2940);
+  --text: light-dark(var(--navy), #f1f5f7);
+  --muted: light-dark(var(--steel), #9dbcc7);
+  --line: light-dark(#c3d3d9, var(--steel));
+  --accent: var(--teal);
+  --button: light-dark(var(--navy), var(--teal));
+  --on-button: light-dark(#ffffff, var(--navy));
+  --late: light-dark(#b3261e, #ffab9f);
+  --early: light-dark(var(--steel), #9dbcc7);
+  --focus: light-dark(var(--steel), var(--teal));
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem;
+  background: var(--page);
+  color: var(--text);
+  font: 400 1.0625rem/1.45 Overpass, system-ui, sans-serif;
+}
+
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#results-title:focus, tr:focus { outline: none; }
+
+/* The sign */
+.topbar {
+  margin: 5px;
+  padding: 0.95rem 1.2rem 0.8rem;
+  border: 3px solid var(--on-sign);
+  border-radius: 9px;
+  background: var(--sign);
+  color: var(--on-sign);
+  box-shadow: 0 0 0 5px var(--sign);
+}
+h1 { margin: 0; font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
+
+.banner {
+  margin: 1rem 0 0;
+  padding: 0.75rem 1rem;
+  border-left: 6px solid var(--late);
+  background: var(--surface);
+}
+
+/* Trip planner or single stop */
+fieldset { display: flex; flex-wrap: wrap; gap: 0 1.75rem; margin: 1.75rem 0 0; padding: 0; border: 0; }
+legend { margin-bottom: 0.25rem; padding: 0; color: var(--muted); }
+fieldset label {
+  position: relative;
+  padding: 0.5rem 0 0.35rem;
+  border-bottom: 5px solid transparent;
+  font-size: 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+fieldset label:hover { border-color: var(--line); }
+fieldset label:has(:checked) { border-color: var(--accent); }
+fieldset label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+fieldset input { position: absolute; opacity: 0; }
+
+/* Search */
+form { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.25rem; }
+.field { flex: 1 1 8rem; }
+.field[data-mode] { flex-basis: 100%; }
+.icon { flex: none; width: 1.5rem; height: 1.5rem; fill: var(--text); }
+.with-icon { position: relative; }
+.with-icon .icon { position: absolute; top: calc(50% - 0.75rem); left: 0.65rem; pointer-events: none; }
+form .with-icon input { min-width: 0; height: 2.75rem; padding-inline: 2.6rem 0.7rem; font-size: 1rem; }
+form .clock select { padding-inline: 0.6rem 0.2rem; }
+.clock { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; }
+.swap {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: flex-start;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-left: auto;
+  padding: 0;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  background: var(--surface);
+}
+/* The stops are above each other on phones, so the arrows point up and down */
+.swap .icon { transform: rotate(90deg); }
+.locate {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.locate .icon { width: 1.25rem; height: 1.25rem; }
+.locate:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.swap:hover { border-color: var(--accent); }
+/* Side by side when there is room for a stop name in each box */
+@media (min-width: 30rem) {
+  /* Half the row each, minus the swap button and two gaps */
+  .field[data-mode="trip"] { flex: 0 0 calc(50% - 2.375rem); min-width: 0; }
+  .swap { margin: 1.75rem 0 0; }
+  .swap .icon { transform: none; }
+}
+form label { display: block; margin-bottom: 0.2rem; font-weight: 600; }
+form :is(input, select) {
+  width: 100%;
+  height: 3.25rem;
+  padding: 0.3rem 0.9rem 0;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 1.125rem;
+}
+button { font: inherit; font-weight: 600; cursor: pointer; }
+form > [type="submit"] {
+  flex: 1 1 100%;
+  min-height: 3.25rem;
+  padding: 0.3rem 1rem 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--button);
+  color: var(--on-button);
+  font-size: 1.125rem;
+}
+
+.status { margin: 0.4rem 0 0; color: var(--muted); }
+.status:empty { margin: 0; }
+.status.error { color: var(--late); font-weight: 600; }
+
+form ul { margin: 0.5rem 0 0; padding: 0; border-radius: 8px; background: var(--surface); list-style: none; }
+form li + li { border-top: 1px solid var(--line); }
+form ul button {
+  width: 100%;
+  padding: 0.7rem 0.9rem 0.6rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-weight: 400;
+  text-align: left;
+}
+form ul button:hover, form ul button:focus-visible { background: var(--sign); color: var(--on-sign); }
+form ul button:is(:hover, :focus-visible) small { color: inherit; }
+form ul strong { display: block; font-weight: 700; }
+
+.pitch {
+  margin-top: 1.75rem;
+  padding: 1.25rem 1.4rem 1.1rem;
+  border-left: 6px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.pitch h2 { margin: 0; font-size: 1.3rem; }
+.pitch p { margin: 0.6rem 0 0; }
+
+/* Results */
+h2 { margin: 2.25rem 0 0; font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+h3 { margin: 2.25rem 0 0; font-size: 1.25rem; font-weight: 700; }
+small { display: block; color: var(--muted); font-size: 0.875rem; line-height: 1.35; }
+
+table { width: 100%; margin-top: 1rem; border-collapse: collapse; font-feature-settings: "tnum"; }
+th { padding: 0 0.5rem 0.35rem; color: var(--muted); font-size: 0.875rem; font-weight: 400; text-align: left; }
+td { padding: 0.85rem 0.5rem 0.75rem; border-top: 1px solid var(--line); vertical-align: top; }
+th:first-child, td:first-child { width: 1%; padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+th:nth-child(n + 3), td:nth-child(n + 3) { width: 7.25rem; }
+
+/* Map */
+#map-panel { margin-top: 1.5rem; }
+#map {
+  height: 20rem;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+  isolation: isolate;
+  font: inherit;
+}
+/* The same round mark on the map and in the list */
+.pin, .mark {
+  border: 2px solid var(--on-sign);
+  border-radius: 50%;
+  background: var(--sign);
+  color: var(--on-sign);
+  font-weight: 700;
+  text-align: center;
+}
+#map .pin { padding-top: 2px; font-size: 1rem; line-height: 24px; }
+.mark { display: inline-block; width: 1.5rem; height: 1.5rem; padding-top: 0.1rem; font-size: 0.8125rem; line-height: 1.2rem; }
+#map .leaflet-tooltip {
+  padding: 0.25rem 0.5rem 0.05rem;
+  border: 2px solid var(--on-sign);
+  border-radius: 5px;
+  background: var(--sign);
+  box-shadow: none;
+  color: var(--on-sign);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+#map .leaflet-tooltip-top::before { border-top-color: var(--sign); }
+
+@media (min-width: 60rem) {
+  body { max-width: 74rem; }
+  fieldset, form, .pitch { max-width: 44rem; }
+  .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2rem; align-items: start; }
+  #map-panel { position: sticky; top: 1rem; }
+  #map { height: min(32rem, calc(100vh - 5rem)); }
+}
+
+/* A trip with a change: three rows that belong together */
+.connection td { border-top: 3px solid var(--muted); }
+.change td { padding-block: 0.5rem; border-top: 1px dashed var(--line); vertical-align: middle; }
+.change .icon { display: block; width: 2rem; height: 2rem; margin-inline: 0.5rem; }
+.change :is(strong, span) { display: inline-block; margin-right: 1rem; }
+.change span { color: var(--muted); }
+.second td { border-top: 1px dashed var(--line); }
+
+/* A small sign with the line number */
+.line {
+  display: inline-block;
+  min-width: 3rem;
+  padding: 0.3rem 0.45rem 0.1rem;
+  border-radius: 5px;
+  background: var(--sign);
+  color: var(--on-sign);
+  box-shadow: inset 0 0 0 1.5px var(--on-sign);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.headsign { padding-top: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
+.predicted { display: block; font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.delay { display: block; font-weight: 600; line-height: 1.3; }
+.late { color: var(--late); }
+.early { color: var(--early); }
+
+#lists button {
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.75rem;
+  padding: 0.3rem 1rem 0;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+}
+#lists button:hover { border-color: var(--text); background: var(--surface); }
+
+footer { margin-top: 3rem; padding-top: 0.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9375rem; }
+footer p { max-width: 38rem; margin: 0.5rem 0; }
+
+@media (max-width: 30rem) {
+  h1 { font-size: 1.5rem; }
+  th, td { padding-inline: 0.3rem; }
+  th:nth-child(n + 3), td:nth-child(n + 3) { width: 5.6rem; }
+  .predicted { font-size: 1.4rem; }
+  td:nth-child(n + 3) small { font-size: 0.8rem; }
+  td:nth-child(n + 3) small:not(.stop-name) { white-space: nowrap; }
+  .line { min-width: 2.6rem; padding-inline: 0.3rem; }
+}
+
+/* The smallest phones: destination on one row, the two times below it */
+@media (max-width: 23.5rem) {
+  table:has(th:nth-child(4)) :is(thead, tbody) { display: block; }
+  table:has(th:nth-child(4)) tr {
+    display: grid;
+    grid-template-columns: 4rem 1fr 1fr;
+    border-top: 1px solid var(--line);
+  }
+  table:has(th:nth-child(4)) thead tr { border: 0; }
+  table:has(th:nth-child(4)) :is(th, td) { width: auto; border: 0; }
+  table:has(th:nth-child(4)) :is(th, td):nth-child(2) { grid-column: 2 / -1; }
+  table:has(th:nth-child(4)) :is(th, td):nth-child(3) { grid-column: 2; }
+  table:has(th:nth-child(4)) td:nth-child(n + 3) { padding-top: 0; }
+  table:has(th:nth-child(4)) .connection { border-top: 3px solid var(--muted); }
+}

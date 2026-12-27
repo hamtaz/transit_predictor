@@ -3,6 +3,7 @@ import csv
 import io
 import logging
 import os
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, time, timedelta
@@ -15,6 +16,10 @@ from dotenv import load_dotenv
 
 FILE = "rb_akt-aggregated-gtfs.zip"
 URL = f"https://storage.googleapis.com/marduk-production/outbound/gtfs/{FILE}"
+STOPS_URL = (
+    "https://storage.googleapis.com/marduk-production/tiamat/42_Agder_latest.zip"
+)
+NETEX = "{http://www.netex.org.uk/netex}"
 OSLO = ZoneInfo("Europe/Oslo")
 WEEKDAYS = [
     "monday",
@@ -37,20 +42,22 @@ COLUMNS = [
     "trip_headsign",
     "stop_headsign",
     "line_number",
+    "boarding",
+    "alighting",
 ]
 
 log = logging.getLogger("importer.timetable")
 
 
-def download(raw_dir, today):
+def download(raw_dir, today, url=URL):
     """Fetch today's file unless it exists: Entur asks for at most one download per 24 h."""
-    path = raw_dir / "gtfs" / today.isoformat() / FILE
+    path = raw_dir / "gtfs" / today.isoformat() / url.rsplit("/", 1)[1]
     if path.exists():
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    response = requests.get(URL, timeout=60)
+    response = requests.get(url, timeout=60)
     response.raise_for_status()
-    part = path.with_name(FILE + ".part")
+    part = path.with_name(path.name + ".part")
     part.write_bytes(response.content)
     part.replace(path)
     return path
@@ -118,10 +125,29 @@ def planned_rows(feed, days):
                     trip.get("trip_headsign") or None,
                     call.get("stop_headsign") or None,
                     line_numbers.get(trip["route_id"]) or None,
+                    call.get("pickup_type") != "1",
+                    call.get("drop_off_type") != "1",
                 )
 
 
-def quays(feed):
+def municipalities(path):
+    """Map each stop place in Entur's stop register to the name of its municipality."""
+    names, places = {}, {}
+    with zipfile.ZipFile(path) as register, register.open(register.namelist()[0]) as f:
+        for _, item in ET.iterparse(f):
+            if item.tag == NETEX + "TopographicPlace":
+                names[item.get("id")] = item.findtext(f"{NETEX}Descriptor/{NETEX}Name")
+            elif item.tag == NETEX + "StopPlace":
+                ref = item.find(NETEX + "TopographicPlaceRef")
+                if ref is not None:
+                    places[item.get("id")] = ref.get("ref")
+            else:
+                continue
+            item.clear()
+    return {place: names[ref] for place, ref in places.items() if names.get(ref)}
+
+
+def quays(feed, towns):
     """Yield the quays of stops.txt, without the stop places they belong to."""
     for row in read_table(feed, "stops.txt"):
         if row.get("location_type") in (None, "", "0"):
@@ -131,12 +157,15 @@ def quays(feed):
                 row.get("parent_station") or None,
                 row["stop_lat"] or None,
                 row["stop_lon"] or None,
+                row.get("platform_code") or None,
+                towns.get(row.get("parent_station")),
             )
 
 
-def import_timetable(conn, path, days):
+def import_timetable(conn, path, days, towns=None):
     """Replace stops, and planned_calls for the given days, all or nothing.
 
+    Stops keep the municipality they had if towns does not have them.
     Return planned_calls rows per day.
     """
     counts = Counter()
@@ -146,9 +175,13 @@ def import_timetable(conn, path, days):
             for row in planned_rows(feed, days):
                 copy.write_row(row)
                 counts[row[0]] += 1
+        known = cur.execute(
+            "SELECT DISTINCT parent_station, municipality FROM stops"
+            " WHERE municipality IS NOT NULL"
+        ).fetchall()
         cur.execute("DELETE FROM stops")
         with cur.copy("COPY stops FROM STDIN") as copy:
-            for row in quays(feed):
+            for row in quays(feed, dict(known) | (towns or {})):
                 copy.write_row(row)
         if not counts:
             raise ValueError(f"{path} has no trips for {days[0]}..{days[-1]}")
@@ -170,9 +203,16 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     today = datetime.now(OSLO).date()
     days = window(today, args.days)
-    path = download(Path(os.environ.get("RAW_DIR", "data/raw")), today)
+    raw_dir = Path(os.environ.get("RAW_DIR", "data/raw"))
+    path = download(raw_dir, today)
+    try:
+        towns = municipalities(download(raw_dir, today, STOPS_URL))
+    except (requests.RequestException, zipfile.BadZipFile, ET.ParseError) as e:
+        # Only names on the page depend on this, so the timetable is still imported.
+        log.warning("municipalities not updated: %s: %s", type(e).__name__, e)
+        towns = {}
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
-        counts = import_timetable(conn, path, days)
+        counts = import_timetable(conn, path, days, towns)
     for day in days:
         log.info("service_date=%s rows=%d", day, counts[day])
 

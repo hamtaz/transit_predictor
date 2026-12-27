@@ -13,7 +13,7 @@ import numpy as np
 import psycopg
 from dotenv import load_dotenv
 
-from evaluation.baselines import DAY_TYPE, MEASURED
+from evaluation.baselines import DAY_TYPE, DELAY, MEASURED
 from importer.timetable import OSLO, window
 from model.features import PLANNED_CALLS, history_window, temporary_history
 from model.tune import KEYS, load_frame
@@ -42,6 +42,47 @@ LEFT JOIN own_trip o ON o.service_journey_id = p.service_journey_id
     AND o.quay_id = p.quay_id AND o.day_type = p.day_type
 """
 
+# How much delay buses on a line usually gain or lose before each last stop.
+STORE_LAST_STOPS = f"""
+WITH final_stretch AS (
+    SELECT line_ref, quay_id,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY arrival - delay) AS change
+    FROM (
+        SELECT service_date, service_journey_id, stop_sequence - 1 AS stop_sequence,
+            line_ref, quay_id,
+            extract(epoch FROM actual_arrival - aimed_arrival) AS arrival
+        FROM stop_calls
+        WHERE service_date BETWEEN %(first)s AND %(last)s
+            AND aimed_departure IS NULL AND actual_arrival IS NOT NULL
+            AND estimated IS NOT TRUE AND cancelled IS NOT TRUE
+    ) l
+    JOIN (
+        SELECT service_date, service_journey_id, stop_sequence, {DELAY} AS delay
+        FROM stop_calls
+        WHERE service_date BETWEEN %(first)s AND %(last)s AND {MEASURED}
+    ) b USING (service_date, service_journey_id, stop_sequence)
+    WHERE abs(arrival) <= 7200
+    GROUP BY line_ref, quay_id
+),
+last_stop AS (
+    SELECT DISTINCT ON (service_date, service_journey_id) *
+    FROM planned_calls WHERE service_date = ANY(%(days)s)
+    ORDER BY service_date, service_journey_id, stop_sequence DESC
+),
+stop_before AS (
+    SELECT DISTINCT ON (service_date, service_journey_id)
+        service_date, service_journey_id, predicted_delay_s, history_level
+    FROM predictions WHERE service_date = ANY(%(days)s)
+    ORDER BY service_date, service_journey_id, stop_sequence DESC
+)
+INSERT INTO last_stop_predictions
+SELECT service_date, service_journey_id, stop_sequence,
+    round(predicted_delay_s + coalesce(change, 0)), history_level
+FROM last_stop
+JOIN stop_before USING (service_date, service_journey_id)
+LEFT JOIN final_stretch USING (line_ref, quay_id)
+"""
+
 log = logging.getLogger("model.predict")
 
 
@@ -52,12 +93,12 @@ def predict(conn, model, known, days, version=VERSION):
             rows = load_frame(conn, days[0], days[0], days[-1], known, PLANNED_CALLS)
         if rows.empty:
             raise ValueError(f"no planned departures for {days[0]}..{days[-1]}")
-        skipped = conn.execute(
+        last_stops = conn.execute(
             "SELECT count(DISTINCT (service_date, service_journey_id))"
             " FROM planned_calls WHERE service_date = ANY(%s)",
             (days,),
         ).fetchone()[0]
-        log.info("skipped rows=%d (the last stop of each trip)", skipped)
+        log.info("last stops=%d (predicted from the stop before)", last_stops)
         delays = model.predict(rows[model.feature_name()])
         history = rows["trip_count"].notna() | rows["line_count"].notna()
         levels = np.where(history, 2, 3).tolist()  # STORE raises 2 to 1
@@ -74,17 +115,18 @@ def predict(conn, model, known, days, version=VERSION):
                 strict=True,
             ):
                 copy.write_row((*key, int(sequence), round(delay), level))
-        conn.execute("DELETE FROM predictions WHERE service_date = ANY(%s)", (days,))
+        for table in ("predictions", "last_stop_predictions"):
+            conn.execute(f"DELETE FROM {table} WHERE service_date = ANY(%s)", (days,))
         first, last = history_window(days[0])
-        conn.execute(
-            STORE,
-            {
-                "version": version,
-                "first": first,
-                "last": last,
-                "min_days": MIN_TRIP_DAYS,
-            },
-        )
+        params = {
+            "version": version,
+            "first": first,
+            "last": last,
+            "min_days": MIN_TRIP_DAYS,
+            "days": days,
+        }
+        conn.execute(STORE, params)
+        conn.execute(STORE_LAST_STOPS, params)
         conn.execute("DROP TABLE scored")
         return dict(
             conn.execute(
