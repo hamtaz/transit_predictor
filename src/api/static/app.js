@@ -1,6 +1,7 @@
 "use strict";
 
 const DEBOUNCE_MS = 300;
+const HEALTH_TIMEOUT_MS = 2000;
 const MIN_LETTERS = 2;
 const DAYS_AHEAD = 7;
 const FIRST_RESULTS = 7;
@@ -59,14 +60,15 @@ const hasLetters = (platforms) => platforms.some((p) => p.code);
 
 /** One choice per stop. Stops with lettered platforms also get one per platform. */
 function choices({ place_id: id, label, platforms }) {
-  if (!hasLetters(platforms)) return [{ id, label, platforms, detail: "" }];
+  if (!hasLetters(platforms)) return [{ id, place: id, label, platforms, detail: "" }];
   const count = platforms.length === 2 ? "both" : `all ${platforms.length}`;
-  const whole = { id, label, platforms, detail: `${count} platforms` };
+  const whole = { id, place: id, label, platforms, detail: `${count} platforms` };
   if (platforms.length === 1) return [{ ...whole, detail: "" }];
   return [
     whole,
     ...platforms.map((p) => ({
       id: p.quay_id,
+      place: id,
       platforms: [p],
       label: p.code ? `${label} ${p.code}` : label,
       detail: "",
@@ -508,16 +510,18 @@ async function submit(event) {
     : stop.choice.label;
   const day = $("date");
   const time = `${$("hour").value}:${$("minute").value}`;
-  if (!day.checkValidity()) {
-    setStatus("results-status", "Choose a date from today to 7 days ahead.", true);
-    return;
-  }
-  if (planner && from.choice.id === to.choice.id) {
+  if (planner && from.choice.place === to.choice.place) {
     setStatus("results-status", "Choose two different stops.", true);
     return;
   }
   setStatus("results-status", "Loading buses…");
   $("results-title").focus();
+  await refreshHealth(); // the page may have been open since yesterday
+  if (signal.aborted) return;
+  if (!day.checkValidity()) {
+    setStatus("results-status", `Choose a date from today to ${dayName(day.max)}.`, true);
+    return;
+  }
   try {
     const { lists, empty, points, intro = "" } = await (planner ? showTrips : showArrivals)(day.value, time, signal);
     if (signal.aborted) return;
@@ -538,31 +542,43 @@ function showMode() {
   }
 }
 
-async function showHealth() {
+/** Allow the dates that have predictions, and move a date that has passed to today. */
+function setDateLimits(predictedTo) {
+  const field = $("date");
+  const today = osloDate(new Date());
+  const last = predictedTo ?? addDays(today, DAYS_AHEAD);
+  field.min = today;
+  field.max = last < today ? today : last;
+  if (field.value && field.value < today) field.value = today;
+}
+
+let predictedTo = null;
+async function refreshHealth() {
   try {
-    const health = await get("health", {});
+    // A search waits for this, so a slow answer must not hold it up for long.
+    const health = await get("health", {}, AbortSignal.timeout(HEALTH_TIMEOUT_MS));
     $("updated").textContent = health.predictions_created_at
       ? `Predictions updated ${dayAndClock.format(new Date(health.predictions_created_at))}`
       : "No predictions yet";
-    if (health.status === "stale") {
-      $("stale").textContent = health.last_imported_date
-        ? `These predictions may be out of date: the newest bus data is from ${dayName(health.last_imported_date)}.`
-        : "There is no bus data yet, so there are no predictions to show.";
-      $("stale").hidden = false;
+    predictedTo = health.predicted_to;
+    if (!health.predictions_created_at) {
+      $("stale").textContent = "There are no predictions to show yet.";
+    } else {
+      const data = health.last_imported_date ? `, with bus data up to ${dayName(health.last_imported_date)}` : "";
+      $("stale").textContent = `These predictions may be out of date. They were made ${dayAndClock.format(new Date(health.predictions_created_at))}${data}.`;
     }
+    $("stale").hidden = health.status !== "stale";
   } catch (error) {
     $("updated").textContent = "Could not check when the predictions were updated.";
   }
+  setDateLimits(predictedTo);
 }
 
 const from = stopPicker("from");
 const to = stopPicker("to");
 const stop = stopPicker("stop");
 
-const today = osloDate(new Date());
-$("date").min = today;
-$("date").max = addDays(today, DAYS_AHEAD);
-$("date").value = today;
+$("date").value = osloDate(new Date());
 // Lists instead of a time field, because browsers show that with AM/PM in some languages.
 const [hourNow, minuteNow] = clock.format(new Date()).split(":");
 for (const [id, count, now] of [["hour", 24, hourNow], ["minute", 60, minuteNow]]) {
@@ -578,4 +594,4 @@ $("search").addEventListener("submit", submit);
 $("swap").addEventListener("click", swapStops);
 $("locate").addEventListener("click", useLocation);
 showMode();
-showHealth();
+refreshHealth();

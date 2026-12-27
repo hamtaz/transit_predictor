@@ -175,7 +175,27 @@ def test_health(client, add, depart, age, status):
         "model_version": "v2",
         "planned_from": "2027-01-04",
         "planned_to": "2027-01-11",
+        "predicted_to": "2027-01-11",
     }
+
+
+@pytest.mark.parametrize(("hours", "status"), [(47, "ok"), (49, "stale")])
+def test_health_is_stale_when_the_predictions_are_old(
+    client, conn, add, depart, hours, status
+):
+    add("stop_calls", service_date=TODAY, service_journey_id="T1", stop_sequence=1)
+    depart("T1", 8)
+    conn.execute(
+        "UPDATE predictions SET created_at = clock_timestamp() - %s",
+        (timedelta(hours=hours),),
+    )
+    assert client.get("/health").json()["status"] == status
+
+
+def test_health_is_stale_without_predictions(client, add):
+    add("stop_calls", service_date=TODAY, service_journey_id="T1", stop_sequence=1)
+    body = client.get("/health").json()
+    assert (body["status"], body["predicted_to"]) == ("stale", None)
 
 
 def test_health_is_stale_for_an_empty_database(client):

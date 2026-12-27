@@ -42,7 +42,7 @@ All are `GET` and return JSON. The full schema is in the generated OpenAPI docs 
 
 | Endpoint | Returns | Errors |
 |---|---|---|
-| `/health` | Last imported service date, time and model version of the newest predictions, date range of the planned timetable, and `status`: `ok`, or `stale` if the import is more than 2 days old | |
+| `/health` | Last imported service date, time and model version of the newest predictions, date range of the planned timetable, last date with predictions, and `status`: `ok`, or `stale` if the import or the newest prediction is more than 2 days old, or there are no predictions | |
 | `/stops?q=` | Up to 20 stops whose name contains the text, ignoring case, with quay ID, name, number of departures today and `towards`: the up to 3 most common headsigns today, which tells stops with the same name apart. Most departures first | 422 without a text |
 | `/departures?quay_id=&date=` | Departures by planned time: line, headsign, planned and predicted departure, predicted delay in seconds, and what the prediction is based on: "this trip's history", "similar trips" or "no history" | 404 for an unknown quay, 422 for a date outside today to today + 7 |
 

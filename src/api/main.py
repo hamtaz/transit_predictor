@@ -36,7 +36,8 @@ app = FastAPI(
 
 class Health(BaseModel):
     status: Literal["ok", "stale"] = Field(
-        description="stale if the last import is more than 2 days old"
+        description="stale if the last import or the newest prediction is more than"
+        " 2 days old, or missing"
     )
     last_imported_date: date | None = Field(
         description="Newest service date in history"
@@ -45,6 +46,7 @@ class Health(BaseModel):
     model_version: str | None
     planned_from: date | None = Field(description="First date in the planned timetable")
     planned_to: date | None = Field(description="Last date in the planned timetable")
+    predicted_to: date | None = Field(description="Last date with predictions")
 
 
 class Stop(BaseModel):
@@ -107,7 +109,8 @@ def health(conn: Conn, today: Today) -> Health:
         SELECT (SELECT max(service_date) FROM stop_calls) AS last_imported_date,
             p.created_at AS predictions_created_at, p.model_version,
             (SELECT min(service_date) FROM planned_calls) AS planned_from,
-            (SELECT max(service_date) FROM planned_calls) AS planned_to
+            (SELECT max(service_date) FROM planned_calls) AS planned_to,
+            (SELECT max(service_date) FROM predictions) AS predicted_to
         FROM (SELECT) one
         LEFT JOIN (
             SELECT created_at, model_version FROM predictions
@@ -116,7 +119,13 @@ def health(conn: Conn, today: Today) -> Health:
         """,
     )
     last = row["last_imported_date"]
-    fresh = last is not None and today - last <= STALE_AFTER
+    created = row["predictions_created_at"]
+    fresh = (
+        last is not None
+        and today - last <= STALE_AFTER
+        and created is not None
+        and datetime.now(OSLO) - created <= STALE_AFTER
+    )
     return Health(status="ok" if fresh else "stale", **row)
 
 
