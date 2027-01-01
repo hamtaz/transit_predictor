@@ -50,7 +50,19 @@ All are `GET` and return JSON. The full schema is in the generated OpenAPI docs 
 
 ### QA4 result
 
-Measured 2026-12-25 with `python -m api.benchmark`: **p95 266 ms, p50 157 ms**, so QA4 (p95 < 500 ms) is met. The test sent 1,000 sequential requests to `/departures` on the developer's PC, for the 20 busiest quays on 30 December. Parallel requests were not tested.
+Measured 2027-01-01 with `python -m api.benchmark`. QA4 (p95 < 500 ms) is met for all three endpoints:
+
+| Endpoint | p50 | p95 | Searches |
+|---|---|---|---|
+| `/arrivals` | 19 ms | 24 ms | The 20 busiest stops |
+| `/trips` | 47 ms | 60 ms | From each of those to the busiest stop it has a direct bus to |
+| `/connections` | 274 ms | 378 ms | From each of those to the busiest stop it has no direct bus to |
+
+Each endpoint got 1,000 sequential requests: 20 searches, 50 times each, for the 24 hours from 00:00 on 8 January. Parallel requests were not tested. If there is no direct bus, the page calls `/trips` first and then `/connections`, so passengers wait for both.
+
+**Machine:** a desktop PC with an AMD Ryzen 7 7800X3D (8 cores), 30 GiB of usable memory and an NVMe SSD, on Ubuntu 26.04. PostgreSQL 19 ran in Docker with 30 days of history. The API and the test ran on the same PC.
+
+The first measurement, on 2026-12-25, gave p95 266 ms and p50 157 ms. It is not comparable: it used `/departures`, before the index on `predictions (quay_id, service_date)` was added.
 
 ## Consequences
 
@@ -60,5 +72,5 @@ Measured 2026-12-25 with `python -m api.benchmark`: **p95 266 ms, p50 157 ms**, 
   - The feature SQL must work for both `stop_calls` and `planned_calls`. A test checks that both give the same features.
   - FR6 needs an arrival time at the destination, which can be the last stop of a trip. Solved in [ADR-0013](0013-trip-planner-and-arrivals.md).
   - If an import fails, predictions are made from older history or an older timetable. Only the log and the exit code show it, until `/health` turns `stale`.
-- **If latency grows:** add connection pooling. The index on `predictions (quay_id, service_date)` was added with [ADR-0013](0013-trip-planner-and-arrivals.md), after the QA4 measurement above.
+- **If latency grows:** add connection pooling. The index on `predictions (quay_id, service_date)` was added with [ADR-0013](0013-trip-planner-and-arrivals.md), after the first QA4 measurement.
 - **Revisit if:** predictions are needed within Entur's real-time window, or history is imported more often than once a day.

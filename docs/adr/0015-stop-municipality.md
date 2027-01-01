@@ -1,6 +1,6 @@
 # ADR-0015: Municipality of each stop from Entur's stop register
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 - **Related requirements:** FR5, FR6
 

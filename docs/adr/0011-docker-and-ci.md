@@ -1,6 +1,6 @@
 # ADR-0011: Docker Compose for self-hosting and GitHub Actions for CI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
 - **Related requirements:** FR1, FR2, FR5, QA5
 

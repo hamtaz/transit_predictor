@@ -1,185 +1,106 @@
-# Transit Delay Predictor
+# Agder Transit
 
 [![CI](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/hamtaz/transit_predictor/actions/workflows/ci.yml)
 
+Predicts how late AKT buses in Agder, Norway, will be, for every planned departure from today to 7 days ahead. It learns from Entur's records of when the buses really ran, and shows the predicted times in a trip planner for passengers who plan ahead.
+
 ![Trip planner with a change of bus, predicted times and a map, from Universitetet in Grimstad to Idda](docs/img/frontend.png)
-
-<!-- One line: what it predicts, for whom, using which data -->
-
-## Status
-
-Ingests 12 months of AKT stop-call data (35M rows) from Entur's daily SIRI-ET exports, with 100% measured import integrity and a daily scheduled refresh.
-
-## Architecture
-
-<!-- 2–3 sentence summary of the system -->
-
-See [docs/02-architecture.md](docs/02-architecture.md) for details.
 
 ## Results
 
-| Baseline | MAE (seconds) |
+Mean absolute error (MAE) on 2,407,915 departures from 2026-11-23 to 2026-12-20, which the model was not trained on:
+
+| Prediction | MAE |
 |---|---|
-| B0 (schedule) | 223.7 |
-| B1 (median) | 116.1 |
-| B1-mean | 117.1 |
-| Model v1 (LightGBM) | 113.2 |
-| Model v2 (LightGBM) | 112.2 |
+| **Model v2 (LightGBM)** | **112.2 s** |
+| B1: median delay of the same trip over 28 days | 116.1 s |
+| Timetable: every bus is on time | 223.7 s |
 
-Measured on 2,407,915 departures from 2026-11-23 to 2026-12-20; details in [docs/results/baselines.md](docs/results/baselines.md).
+The model's error is about half the timetable's.
 
-**Neither model meets the accuracy target (QA3)**, which is an MAE of 104.5 s or lower, 10% below B1. Model v2 has 112.2 s against 116.1 s for B1 (-3.3%), and model v1 has 113.2 s (-2.4%). On trips without their own history, where B1 uses a fallback, v2 is 9.3% better than B1 and v1 8.1%. Details in [model_v2.md](docs/results/model_v2.md) and [model_v1.md](docs/results/model_v1.md).
+**The accuracy target was not met.** The target was an error 10% below B1, which is 104.5 s or lower. Model v2 is 3.3% below B1. It does better on trips without their own history, where B1 has to use a fallback: 9.3% below B1.
+
+Details: [baselines](docs/results/baselines.md), [model v2](docs/results/model_v2.md) and the earlier [model v1](docs/results/model_v1.md).
+
+**Response time:** the target is a p95 below 500 ms, and all three search endpoints meet it:
+
+| Endpoint | p95 |
+|---|---|
+| `/arrivals`: all buses at one stop | 24 ms |
+| `/trips`: direct buses between two stops | 60 ms |
+| `/connections`: trips with one change | 378 ms |
+
+Measured on 2027-01-01 with 1,000 requests per endpoint, one at a time, on a desktop PC with an AMD Ryzen 7 7800X3D; see [ADR-0010](docs/adr/0010-api-and-serving.md#qa4-result).
+
+## How it works
+
+```mermaid
+flowchart LR
+    entur[Entur open data] -->|actual times, timetable, stops| job[Daily job]
+    model[Trained model v2] --> job
+    job -->|history and predictions| db[(PostgreSQL)]
+    db --> api[FastAPI]
+    api --> page[Web page]
+```
+
+Once a day, a job imports the newest actual times and the timetable, predicts the delay of every planned departure, and stores the predictions in PostgreSQL. The API only reads stored predictions, so it never runs the model. The model is trained separately, on departures from 2026-01-05 to 2026-11-22.
+
+More in [the architecture document](docs/02-architecture.md).
 
 ## Run it yourself
 
-Needs [Docker](https://docs.docker.com/get-docker/) with Compose, about 5 GB of disk and 4 GB of memory for Docker. PostgreSQL and Python are not needed. See [ADR-0011](docs/adr/0011-docker-and-ci.md).
+Needs [Docker](https://docs.docker.com/get-docker/) with Compose. PostgreSQL and Python are not needed.
 
 ```bash
 git clone https://github.com/hamtaz/transit_predictor.git
 cd transit_predictor
 sh scripts/get_model.sh             # Windows: powershell -ExecutionPolicy Bypass -File scripts/get_model.ps1
-docker compose up -d db             # creates the tables on the first start
-docker compose run --rm pipeline    # builds the image, imports 30 days and predicts: about 13 minutes
+docker compose run --rm pipeline    # starts the database, imports 30 days and predicts
 docker compose up -d api
 ```
 
+**Download the model first**, as above: it is not in git, and the pipeline can't predict without it.
+
 Then open <http://localhost:8000> and plan a trip, for example from "Grimstad Odden" to "Lund torv". The API docs are at <http://localhost:8000/docs>.
 
+**Time:** the pipeline took 2 min 42 s, including building the image, on the PC above with the PostgreSQL image already downloaded.
+
+**Disk:** about 4.04 GB in total after one run, from `docker system df -v`. The rows below add up to more, because the two images share 88 MB and all but 64.5 MB of the build cache is also part of the app image.
+
+| What | Size |
+|---|---|
+| App image | 1.05 GB |
+| PostgreSQL image | 681 MB |
+| Database, with 30 days of history | 2.275 GB |
+| Downloaded Entur files | 54 MB |
+| Build cache | 1.027 GB |
+
 - **New data:** run the pipeline again, at most once a day. Without it, `/health` turns `stale` after 2 days.
+- **After `git pull`**, rebuild with `docker compose up -d --build api`. Without `--build`, Docker keeps running the old code. The pipeline uses the same image.
+- **If the update has new files in `db/migrations/`**, apply them to an existing database, for example `docker compose exec db psql -U postgres -d transit_delay -f /db/migrations/0010_predictions_created_at.sql`.
 - **Settings:** `ET_CLIENT_NAME` and `POSTGRES_PASSWORD` can be set in `.env`. Entur asks clients to identify themselves, so set your own `ET_CLIENT_NAME` (`company-application`) if you keep it running. The password only applies when the database is created.
-- **After an update with new files in `db/migrations/`**, apply them to an existing database, for example `docker compose exec db psql -U postgres -d transit_delay -f /db/migrations/0009_stop_municipality.sql`.
-- **Remove everything**, including the data: `docker compose --profile pipeline down -v`.
+- **Remove the containers and all data:** `docker compose --profile pipeline down -v`.
 
-## Run it
+To run it without Docker, train the model or schedule the daily job, see [development and operations](docs/development.md).
 
-Without Docker, for development.
+## Known limitations
 
-<!-- Exact commands from clone to running -->
+- **Accuracy:** the model is off by 112 s on average, so a predicted change of bus can still be missed.
+- **No live data:** predictions are made once a day. In the last hour before departure, Entur's own real-time estimates are the better source.
+- **No weather:** the model does not know about snow or other conditions on the day.
+- **Public holidays are untested:** the test period has none. The holiday list ends in May 2027 and must be extended by hand.
+- **Retraining is manual:** the daily job updates the history behind the predictions, but not the model.
+- **At most one change of bus**, and walks between stops are estimated from the straight line.
+- **Not ready for public hosting:** see [what to fix first](docs/before-hosting.md). Response times with parallel requests were not tested.
 
-### Run the collector
-
-Requires [uv](https://docs.astral.sh/uv/) and PostgreSQL. uv installs Python 3.12 (pinned in `.python-version`) and the package in editable mode.
-
-```bash
-uv sync                           # creates .venv with runtime + dev dependencies
-cp .env.example .env              # then fill in DATABASE_URL and ET_CLIENT_NAME
-psql "$DATABASE_URL" -f db/schema.sql
-uv run python -m collector
-```
-
-The collector is no longer run in production: the [daily import](#daily-pipeline) replaced it on 2026-12-22 (see [ADR-0006](docs/adr/0006-entur-daily-files.md)). The code is kept as a reference implementation.
-
-### Import Entur daily files
-
-Accepts `.csv` and `.csv.gz`; safe to repeat (see [ADR-0006](docs/adr/0006-entur-daily-files.md)).
-
-```bash
-uv run python -m importer data/akt_2026-12-15.csv
-```
-
-### Backfill history
-
-Downloads Entur's monthly and daily files to `RAW_DIR` (default `data/raw`) and imports them, oldest first. Safe to repeat; files already downloaded are only fetched again if Entur has changed them (MD5). Without `--from`, history goes back to 2020-01.
-
-```bash
-uv run python -m importer.backfill --datasource AKT --from 2025-12-01 --dry-run
-```
-
-`--days N` imports only the daily files for the last N days, and can't be combined with `--from`/`--to`.
-
-### Train and evaluate the model
-
-Trains model v2 on the imported history, writes [docs/results/model_v2.md](docs/results/model_v2.md) and saves the model to `MODEL_DIR` (default `data/models`); see [ADR-0009](docs/adr/0009-delay-model.md). The first run also builds the history tables `hist_trip` and `hist_line`; later runs reuse them. Don't run it twice at the same time.
-
-Training takes about 40 minutes. The first run also caches the training rows in `data/tuning` (about 2 GB), which takes about 20 minutes more. The cache can be deleted afterwards. Add `--v1` to train model v1 instead.
-
-```bash
-uv run python -m model
-```
-
-The daily import can change rows up to 30 days old, but stored history is not updated. Add `--rebuild-history` to clear the row cache and compute both tables again from `stop_calls` before training:
-
-```bash
-uv run python -m model --rebuild-history
-```
-
-A database created before these tables existed needs `db/migrations/0004_model_history.sql` first.
-
-### Predict the next 7 days
-
-Predicts every planned departure from today to today + 7 with model v2 and replaces those dates in the `predictions` table; see [ADR-0010](docs/adr/0010-api-and-serving.md). The [daily pipeline](#daily-pipeline) runs it after both imports. It needs `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. A database created before the table existed needs `db/migrations/0005_predictions.sql` and `0006_predictions_history_level.sql` first.
-
-```bash
-uv run python -m importer.timetable --days 7
-uv run python -m model.predict --days 7
-```
-
-### Run the API and the page
-
-Read-only API on top of the predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md#endpoints)), and the page that uses it at <http://127.0.0.1:8000> (see [ADR-0012](docs/adr/0012-frontend.md), [ADR-0013](docs/adr/0013-trip-planner-and-arrivals.md) and [ADR-0014](docs/adr/0014-map.md)). The API docs are at <http://127.0.0.1:8000/docs>. An older database needs the migrations in `db/migrations/` from `0007` on first, and then one run of the [daily pipeline](#daily-pipeline).
-
-```bash
-uv run uvicorn api.main:app --reload --no-access-log
-```
-
-With the API running, measure QA4 (p95 below 500 ms) on the 20 busiest stops:
-
-```bash
-uv run python -m api.benchmark
-```
-
-### Checks
-
-```bash
-createdb -U postgres transit_delay_test   # once, then set TEST_DATABASE_URL in .env
-uv run ruff check .
-uv run pytest
-```
-
-Database tests are skipped when `TEST_DATABASE_URL` is not set. They apply `db/schema.sql` and the migrations, and roll back their changes.
-
-## Operations
-
-### Daily pipeline
-
-`python -m pipeline.daily` is the single job to schedule on the main machine. It runs these steps in order:
-
-1. `importer.backfill --datasource AKT --days 30`: history (see [ADR-0006](docs/adr/0006-entur-daily-files.md#how-the-daily-import-runs))
-2. `importer.timetable --days 7`: planned timetable (see [ADR-0007](docs/adr/0007-planned-timetable-gtfs.md))
-3. `model.predict --days 7`: predictions (see [ADR-0010](docs/adr/0010-api-and-serving.md))
-4. `pipeline.cleanup`: deletes timetable and prediction rows older than 30 days; the history in `stop_calls` is kept
-
-A failed step is logged and the next ones still run. The exit code is 1 if any step failed.
-
-The machine needs the migrations in `db/migrations/`, and `model_v2.txt` and `model_v2_categories.json` in `MODEL_DIR`. When the prediction step fails, the old predictions stay in place.
-
-On the Windows host, schedule it at 09:00 every day as the task "Transit Daily Pipeline". Register it from the repo root in PowerShell as administrator. The first line removes the old import-only task, which the pipeline replaces:
-
-```powershell
-Unregister-ScheduledTask -TaskName "Transit Daily Import" -Confirm:$false -ErrorAction SilentlyContinue
-$repo = (Get-Location).Path
-New-Item -ItemType Directory -Force "$repo\data\logs" | Out-Null
-$command = "`"$repo\.venv\Scripts\python.exe`" -m pipeline.daily >> `"$repo\data\logs\daily_pipeline.log`" 2>&1"
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$command`"" -WorkingDirectory $repo
-$trigger = New-ScheduledTaskTrigger -Daily -At 09:00
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName "Transit Daily Pipeline" -Action $action -Trigger $trigger -Principal $principal -Settings $settings
-```
-
-Run it once and check the result (`LastTaskResult` is 0 on success):
-
-```powershell
-Start-ScheduledTask -TaskName "Transit Daily Pipeline"
-Get-ScheduledTaskInfo -TaskName "Transit Daily Pipeline"
-Get-Content data\logs\daily_pipeline.log -Tail 15
-```
-
-## Docs
+## Documentation
 
 - [Problem and requirements](docs/01-problem-and-requirements.md)
-- [Architecture](docs/02-architecture.md)
+- [Architecture](docs/02-architecture.md) and the [decision records (ADRs)](docs/adr/)
+- [Development and operations](docs/development.md)
 - [Before hosting](docs/before-hosting.md)
-- [ADR template](docs/adr/0000-template.md)
-- [ADR-0001: Record architecture decisions](docs/adr/0001-record-architecture-decisions.md)
-- [Entur data exploration notes](docs/notes/entur-data-exploration.md)
+- [Notes on Entur's data](docs/notes/entur-data-exploration.md)
+
+## Data and credits
+
+Data made available by [Entur](https://entur.no), under the [Norwegian Licence for Open Government Data (NLOD)](https://data.norge.no/nlod/en). Map images are from [Kartverket](https://www.kartverket.no). This is a student project, and not an official AKT or Entur service.
