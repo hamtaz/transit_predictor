@@ -572,6 +572,15 @@ def test_a_second_bus_that_left_or_is_too_far_off_is_not_used(client, torv, run)
     assert connections(client, "PG", "PE").json() == []
 
 
+def test_a_bus_within_the_limit_is_not_hidden_by_a_faster_one_after_it(
+    client, torv, run
+):
+    run("T1", 8, [("G", 0), ("K", 40)], line="1")
+    run("slow", 9, [("K", 0), ("E", 180)], line="2")
+    run("fast", 11, [("K", 0), ("E", 20)], line="3")  # more than 2 h later
+    assert summary(connections(client, "PG", "PE")) == [("1", "Kristiansand", "2", 0)]
+
+
 def test_only_the_last_useful_first_bus_is_listed(client, torv, run):
     run("early", 7, [("G", 0), ("K", 40)], line="1")
     run("later", 7.5, [("G", 0), ("K", 40)], line="2")

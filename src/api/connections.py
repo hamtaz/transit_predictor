@@ -1,6 +1,6 @@
 """Trips with one change: same stop if the buses share one, otherwise a short walk."""
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import timedelta
 from math import cos, hypot, radians
@@ -79,18 +79,11 @@ class Departures:
     def __init__(self, rides):
         self.rides = sorted(rides, key=leaves)
         self.times = [leaves(r) for r in self.rides]
-        self.best = [None] * len(rides)  # earliest arrival from here on
-        best = None
-        for i in range(len(rides) - 1, -1, -1):
-            if best is None or arrives(self.rides[i]) <= arrives(best):
-                best = self.rides[i]
-            self.best[i] = best
 
     def catch(self, ready):
-        i = bisect_left(self.times, ready)
-        if i == len(self.times) or leaves(self.best[i]) > ready + MAX_WAIT:
-            return None
-        return self.best[i]
+        first = bisect_left(self.times, ready)
+        last = bisect_right(self.times, ready + MAX_WAIT)
+        return min(self.rides[first:last], key=arrives, default=None)
 
 
 def group(rides, key):
