@@ -1,5 +1,6 @@
 """Read-only API for predicted departures (ADR-0010, ADR-0013)."""
 
+import logging
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -8,9 +9,10 @@ from typing import Annotated, Literal
 import psycopg
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from api.connections import (
     FIRST_RIDES,
@@ -26,6 +28,8 @@ DAYS_AHEAD = 7
 STALE_AFTER = timedelta(days=2)
 History = Literal["this trip's history", "similar trips", "no history"]
 HISTORY = {1: "this trip's history", 2: "similar trips", 3: "no history"}
+
+log = logging.getLogger("api")
 
 load_dotenv()
 app = FastAPI(
@@ -86,13 +90,25 @@ def get_conn():
     with psycopg.connect(
         os.environ["DATABASE_URL"],
         autocommit=True,
-        options="-c default_transaction_read_only=on -c TimeZone=Europe/Oslo",
+        connect_timeout=5,
+        options="-c default_transaction_read_only=on -c TimeZone=Europe/Oslo"
+        " -c statement_timeout=5000",
     ) as conn:
         yield conn
 
 
+@app.exception_handler(psycopg.OperationalError)
+def database_error(request, error):
+    log.error("%s: %s: %s", request.url.path, type(error).__name__, error)
+    timeout = isinstance(error, psycopg.errors.QueryCanceled)
+    detail = "the query took too long" if timeout else "the database is unavailable"
+    return JSONResponse({"detail": detail}, status_code=503)
+
+
 Today = Annotated[date, Depends(get_today)]
 Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+# PostgreSQL text cannot hold NUL
+Text = Annotated[str, StringConstraints(max_length=100, pattern=r"^[^\x00]*$")]
 
 
 def query(conn, sql, params=None):
@@ -133,7 +149,7 @@ def health(conn: Conn, today: Today) -> Health:
 def stops(
     conn: Conn,
     today: Today,
-    q: Annotated[str, Query(min_length=1, description="Part of the stop's name")],
+    q: Annotated[Text, Query(min_length=1, description="Part of the stop's name")],
 ) -> list[Stop]:
     """Up to 20 stops whose name contains the text, those with most departures first."""
     return query(
@@ -177,7 +193,7 @@ def stops(
 def departures(
     conn: Conn,
     today: Today,
-    quay_id: Annotated[str, Query(examples=["NSR:Quay:101501"])],
+    quay_id: Annotated[Text, Query(examples=["NSR:Quay:101501"])],
     service_date: Annotated[
         date, Query(alias="date", description="From today to today + 7")
     ],
@@ -289,7 +305,7 @@ class Arrivals(BaseModel):
 
 
 StopId = Annotated[
-    str, Query(description="A place_id for the whole stop, or a quay_id")
+    Text, Query(description="A place_id for the whole stop, or a quay_id")
 ]
 StartTime = Annotated[
     datetime,
@@ -313,9 +329,13 @@ SAME_NAME = """(
 
 def start_of_search(time, today):
     """The time in Oslo; 422 outside the days that have predictions."""
-    time = time.astimezone(OSLO) if time.tzinfo else time.replace(tzinfo=OSLO)
     last = today + timedelta(days=DAYS_AHEAD)
-    if not today <= time.date() <= last:
+    try:
+        time = time.astimezone(OSLO) if time.tzinfo else time.replace(tzinfo=OSLO)
+        valid = today <= time.date() <= last
+    except OverflowError:
+        valid = False
+    if not valid:
         raise HTTPException(422, f"time must be from {today} to {last}")
     return time
 
@@ -371,7 +391,7 @@ def group_places(rows, model):
 def places(
     conn: Conn,
     today: Today,
-    q: Annotated[str, Query(min_length=1, description="Part of the stop's name")],
+    q: Annotated[Text, Query(min_length=1, description="Part of the stop's name")],
 ) -> list[Place]:
     """Up to 10 whole stops with their platforms: best name match, then busiest."""
     rows = query(

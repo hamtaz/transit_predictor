@@ -5,6 +5,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from api import main
 from api.main import app, get_conn, get_today
 
 TODAY = date(2027, 1, 4)
@@ -210,6 +211,74 @@ def test_the_api_connection_cannot_write(conn, monkeypatch):
     with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         next(connections).execute("CREATE TABLE not_allowed (id integer)")
     connections.close()
+
+
+def test_an_unreachable_database_is_503(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:hidden@127.0.0.1:1/nope")
+    response = TestClient(app).get("/health")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the database is unavailable"}
+
+
+def test_a_slow_query_is_503(client, conn, monkeypatch):
+    conn.execute("SET statement_timeout = 50")
+    monkeypatch.setattr(
+        main, "query", lambda conn, *_: conn.execute("SELECT pg_sleep(5)")
+    )
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "the query took too long"}
+
+
+def test_the_api_connection_has_timeouts(conn, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    connections = get_conn()
+    connection = next(connections)
+    assert connection.execute("SHOW statement_timeout").fetchone() == ("5s",)
+    assert connection.info.get_parameters()["connect_timeout"] == "5"
+    connections.close()
+
+
+TEXT_PARAMETERS = [
+    ("/stops", "q"),
+    ("/places", "q"),
+    ("/departures", "quay_id"),
+    ("/trips", "from"),
+    ("/trips", "to"),
+    ("/connections", "from"),
+    ("/connections", "to"),
+    ("/arrivals", "stop"),
+]
+
+
+@pytest.mark.parametrize(("path", "name"), TEXT_PARAMETERS)
+def test_long_texts_and_nul_are_422(client, torv, path, name):
+    valid = {
+        "/stops": {},
+        "/places": {},
+        "/departures": {"date": "2027-01-04"},
+        "/trips": {"from": "G", "to": "K", "time": "2027-01-04T00:00"},
+        "/connections": {"from": "G", "to": "K", "time": "2027-01-04T00:00"},
+        "/arrivals": {"time": "2027-01-04T00:00"},
+    }[path]
+
+    def status(text):
+        return client.get(path, params=valid | {name: text}).status_code
+
+    assert status("a" * 100) in (200, 404)
+    assert status("a" * 101) == 422
+    assert status("a\x00b") == 422
+
+
+@pytest.mark.parametrize("path", ["/trips", "/connections", "/arrivals"])
+@pytest.mark.parametrize(
+    "at", ["9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00"]
+)
+def test_a_time_that_overflows_is_422(client, torv, path, at):
+    stops = {"stop": "G"} if path == "/arrivals" else {"from": "G", "to": "K"}
+    response = client.get(path, params=stops | {"time": at})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "time must be from 2027-01-04 to 2027-01-11"}
 
 
 def test_every_endpoint_is_get_and_documented():

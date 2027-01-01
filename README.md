@@ -179,6 +179,7 @@ Get-Content data\logs\daily_pipeline.log -Tail 15
 
 - [Problem and requirements](docs/01-problem-and-requirements.md)
 - [Architecture](docs/02-architecture.md)
+- [Before hosting](docs/before-hosting.md)
 - [ADR template](docs/adr/0000-template.md)
 - [ADR-0001: Record architecture decisions](docs/adr/0001-record-architecture-decisions.md)
 - [Entur data exploration notes](docs/notes/entur-data-exploration.md)

@@ -46,6 +46,8 @@ All are `GET` and return JSON. The full schema is in the generated OpenAPI docs 
 | `/stops?q=` | Up to 20 stops whose name contains the text, ignoring case, with quay ID, name, number of departures today and `towards`: the up to 3 most common headsigns today, which tells stops with the same name apart. Most departures first | 422 without a text |
 | `/departures?quay_id=&date=` | Departures by planned time: line, headsign, planned and predicted departure, predicted delay in seconds, and what the prediction is based on: "this trip's history", "similar trips" or "no history" | 404 for an unknown quay, 422 for a date outside today to today + 7 |
 
+*Changed 2027-01-01:* on all endpoints, `q` and stop IDs over 100 characters or with a NUL character give 422 (the longest real stop ID has 19 characters), and a query over 5 seconds or an unreachable database gives 503.
+
 ### QA4 result
 
 Measured 2026-12-25 with `python -m api.benchmark`: **p95 266 ms, p50 157 ms**, so QA4 (p95 < 500 ms) is met. The test sent 1,000 sequential requests to `/departures` on the developer's PC, for the 20 busiest quays on 30 December. Parallel requests were not tested.
